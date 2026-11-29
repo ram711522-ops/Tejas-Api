@@ -27,12 +27,12 @@ export function usePlantsData() {
     setState((prev) => ({ ...prev, loading: true, error: null }));
 
     try {
-      const plants = await listPlants(controller.signal, { force });
+      const plants = await listPlants(undefined, { force });
       if (controller.signal.aborted) return;
 
       const [readingsRes, alertsRes] = await Promise.allSettled([
-        listReadings({ limit: 200 }, controller.signal, { force }),
-        listAlerts({ limit: 200 }, controller.signal, { force }),
+        listReadings({ limit: 200 }, undefined, { force }),
+        listAlerts({ limit: 200 }, undefined, { force }),
       ]);
 
       if (controller.signal.aborted) return;
@@ -45,7 +45,7 @@ export function usePlantsData() {
         alerts: alertsRes.status === 'fulfilled' ? alertsRes.value : [],
       });
     } catch (err) {
-      if (controller.signal.aborted || err?.isCanceled) return;
+      if (controller.signal.aborted) return;
       setState((prev) => ({
         ...prev,
         loading: false,

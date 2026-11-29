@@ -8,22 +8,24 @@ import {
   validatePlantResponse,
 } from './contracts';
 
-export async function listPlants(signal, { force = false } = {}) {
+export async function listPlants(_signal, { force = false } = {}) {
   return cachedRequest(
     'plants:list',
     async () => {
-      const { data } = await apiClient.get('/plants', { signal });
+      // Do not bind shared cached plant fetches to a single mount's AbortSignal;
+      // StrictMode unmounts or route transitions would otherwise cancel the inflight request.
+      const { data } = await apiClient.get('/plants');
       return validatePlantListResponse(data);
     },
     { ttlMs: API_CONFIG.defaultCacheTtlMs, force }
   );
 }
 
-export async function getPlant(plantId, signal, { force = false } = {}) {
+export async function getPlant(plantId, _signal, { force = false } = {}) {
   return cachedRequest(
     `plants:detail:${plantId}`,
     async () => {
-      const { data } = await apiClient.get(`/plants/${encodeURIComponent(plantId)}`, { signal });
+      const { data } = await apiClient.get(`/plants/${encodeURIComponent(plantId)}`);
       return validatePlantResponse(data);
     },
     { ttlMs: API_CONFIG.defaultCacheTtlMs, force }

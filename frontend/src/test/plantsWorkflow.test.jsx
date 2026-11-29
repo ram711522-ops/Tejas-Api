@@ -1,6 +1,9 @@
+import { StrictMode } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { clearApiCache } from '../api/cache';
+import { apiClient } from '../api/client';
 import * as alertsApi from '../api/alertsApi';
 import * as deviationsApi from '../api/deviationsApi';
 import * as forecastsApi from '../api/forecastsApi';
@@ -218,6 +221,70 @@ describe('Phase 6 — PlantDetailsPage workflow', () => {
 
     renderWithProviders('/plants/MISSING-99');
     expect(await screen.findByText('Plant "MISSING-99" not found')).toBeInTheDocument();
+    vi.restoreAllMocks();
+  });
+
+  it('loads plants cleanly under React StrictMode, refetches on Refresh, and clears loading on empty/error responses', async () => {
+    clearApiCache();
+    let plantCalls = 0;
+    const initialPlants = [...FIXTURE_PLANTS.slice(0, 2)];
+    const refreshedPlants = [...FIXTURE_PLANTS.slice(0, 3)];
+
+    vi.spyOn(apiClient, 'get').mockImplementation(async (url) => {
+      if (url === '/plants') {
+        plantCalls += 1;
+        return { data: plantCalls === 1 ? initialPlants : refreshedPlants };
+      }
+      if (url === '/readings') return { data: FIXTURE_READINGS };
+      if (url === '/alerts') return { data: FIXTURE_ALERTS };
+      throw new Error(`Unexpected GET ${url}`);
+    });
+
+    const firstMount = render(
+      <StrictMode>
+        <SettingsProvider>
+          <ToastProvider>
+            <MemoryRouter
+              initialEntries={['/plants']}
+              future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+            >
+              <PlantsPage />
+              <ToastContainer />
+            </MemoryRouter>
+          </ToastProvider>
+        </SettingsProvider>
+      </StrictMode>
+    );
+
+    expect(await screen.findByText('Anantapur Solar Park')).toBeInTheDocument();
+    expect(screen.queryByText('Loading solar plants...')).not.toBeInTheDocument();
+    expect(screen.getByText(/2 plants • 18\.50 MW/i)).toBeInTheDocument();
+    expect(plantCalls).toBe(1);
+
+    const refreshBtn = screen.getByRole('button', { name: /Refresh/i });
+    expect(refreshBtn).toBeEnabled();
+    fireEvent.click(refreshBtn);
+
+    expect(await screen.findByText('Kadapa Rooftop Lab')).toBeInTheDocument();
+    expect(screen.getByText(/3 plants • 19\.70 MW/i)).toBeInTheDocument();
+    expect(plantCalls).toBe(2);
+    firstMount.unmount();
+
+    // Empty response stops loading and displays EmptyState
+    clearApiCache();
+    vi.spyOn(apiClient, 'get').mockResolvedValue({ data: [] });
+    const emptyMount = renderWithProviders('/plants');
+    expect(await screen.findByText('No solar plants registered')).toBeInTheDocument();
+    expect(screen.queryByText('Loading solar plants...')).not.toBeInTheDocument();
+    emptyMount.unmount();
+
+    // Error response stops loading and displays ErrorState
+    clearApiCache();
+    vi.spyOn(apiClient, 'get').mockRejectedValue(new Error('Network Error'));
+    renderWithProviders('/plants');
+    expect(await screen.findByText('Failed to load solar plants')).toBeInTheDocument();
+    expect(screen.queryByText('Loading solar plants...')).not.toBeInTheDocument();
+
     vi.restoreAllMocks();
   });
 });

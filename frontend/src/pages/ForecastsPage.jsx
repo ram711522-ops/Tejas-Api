@@ -458,6 +458,10 @@ export function ForecastsPage() {
         subtitle="Inspect live site weather, preview weather-driven SVR solar predictions prior to saving, and explore saved forecast trajectories."
         actions={
           <>
+            <Link to="/future-prediction" className="btn btn-secondary btn-sm">
+              <span>Future Predictor</span>
+              <ArrowRight size={13} />
+            </Link>
             <button
               type="button"
               className="btn btn-secondary btn-sm"

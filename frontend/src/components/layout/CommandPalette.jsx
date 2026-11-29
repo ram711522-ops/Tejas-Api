@@ -4,6 +4,8 @@ import {
   AlertTriangle,
   ArrowRight,
   BarChart3,
+  CalendarClock,
+  CalendarDays,
   Cpu,
   LayoutDashboard,
   Search,
@@ -15,13 +17,15 @@ import { listPlants } from '../../api/plantsApi';
 import styles from './CommandPalette.module.css';
 
 const STATIC_COMMANDS = [
-  { id: 'overview', label: 'Energy Overview', sub: 'Fleet solar observatory & telemetry', to: '/', icon: LayoutDashboard },
-  { id: 'plants', label: 'Solar Plants Registry', sub: 'Manage monitored PV installations', to: '/plants', icon: Cpu },
-  { id: 'forecasts', label: 'Forecasts & SVR Simulator', sub: 'Forecast ledger & manual model sandbox', to: '/forecasts', icon: Zap },
-  { id: 'readings', label: 'Actual Readings', sub: 'SCADA, inverter & meter telemetry', to: '/readings', icon: Activity },
-  { id: 'analytics', label: 'Residual & Accuracy Lab', sub: 'MAE, RMSE, MAPE & /compare evaluation', to: '/analytics', icon: BarChart3 },
-  { id: 'alerts', label: 'Deviation Alerts', sub: 'Triage, acknowledge & resolve anomalies', to: '/alerts', icon: AlertTriangle },
-  { id: 'settings', label: 'System Diagnostics & Settings', sub: 'API health, theme & preferences', to: '/settings', icon: Settings },
+  { id: 'overview', label: 'Overview', sub: 'Overall solar fleet dashboard & demonstration hub', to: '/', icon: LayoutDashboard },
+  { id: 'plants', label: 'Solar Plants', sub: 'Register, edit, delete and manage multiple plants', to: '/plants', icon: Cpu },
+  { id: 'historical', label: 'Historical Generation', sub: 'Select a plant and date to analyse hourly generation', to: '/historical', icon: CalendarDays },
+  { id: 'future', label: 'Future Prediction', sub: 'Predict power output for a plant, date and hour', to: '/future-prediction', icon: CalendarClock },
+  { id: 'forecasts', label: 'Forecasts', sub: 'View and manage saved predictions', to: '/forecasts', icon: Zap },
+  { id: 'readings', label: 'Actual Readings', sub: 'Record and analyse actual electricity generation', to: '/readings', icon: Activity },
+  { id: 'alerts', label: 'Comparison & Alerts', sub: 'Compare predicted vs actual output and monitor deviations', to: '/alerts', icon: AlertTriangle },
+  { id: 'analytics', label: 'Analytics', sub: 'View plant-wise and fleet-level performance', to: '/analytics', icon: BarChart3 },
+  { id: 'settings', label: 'Settings', sub: 'Backend connectivity, system health and preferences', to: '/settings', icon: Settings },
 ];
 
 export function CommandPalette({ open, onClose }) {

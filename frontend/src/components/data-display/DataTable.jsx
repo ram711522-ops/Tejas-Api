@@ -7,6 +7,7 @@ export function DataTable({
   columns,
   rows = [],
   rowKey = (row) => row.id,
+  rowClassName,
   loading = false,
   emptyTitle = 'No records found',
   emptyDescription,
@@ -35,7 +36,10 @@ export function DataTable({
           </thead>
           <tbody>
             {rows.map((row, rowIndex) => (
-              <tr key={rowKey(row, rowIndex)}>
+              <tr
+                key={rowKey(row, rowIndex)}
+                className={rowClassName ? rowClassName(row, rowIndex) : undefined}
+              >
                 {columns.map((col) => (
                   <td
                     key={col.key}

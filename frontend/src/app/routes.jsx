@@ -12,6 +12,12 @@ const PlantsPage = lazy(() =>
 const PlantDetailsPage = lazy(() =>
   import('../pages/PlantDetailsPage').then((m) => ({ default: m.PlantDetailsPage }))
 );
+const HistoricalGenerationPage = lazy(() =>
+  import('../pages/HistoricalGenerationPage').then((m) => ({ default: m.HistoricalGenerationPage }))
+);
+const FuturePredictionPage = lazy(() =>
+  import('../pages/FuturePredictionPage').then((m) => ({ default: m.FuturePredictionPage }))
+);
 const ForecastsPage = lazy(() =>
   import('../pages/ForecastsPage').then((m) => ({ default: m.ForecastsPage }))
 );
@@ -63,6 +69,22 @@ export function AppRoutes() {
           element={
             <LazyRoute>
               <PlantDetailsPage />
+            </LazyRoute>
+          }
+        />
+        <Route
+          path="historical"
+          element={
+            <LazyRoute>
+              <HistoricalGenerationPage />
+            </LazyRoute>
+          }
+        />
+        <Route
+          path="future-prediction"
+          element={
+            <LazyRoute>
+              <FuturePredictionPage />
             </LazyRoute>
           }
         />

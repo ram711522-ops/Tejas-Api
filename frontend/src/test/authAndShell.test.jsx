@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { clearApiCache } from '../api/cache';
 import { apiClient, DEFAULT_API_BASE_URL } from '../api/client';
 import * as alertsApi from '../api/alertsApi';
@@ -32,6 +32,10 @@ beforeAll(() => {
 });
 
 describe('Direct Dashboard Entry & Observatory Shell (No Login)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('opens Energy Overview directly at /, redirects /signin to /, checks /health, and navigates CommandNav + CommandPalette', async () => {
     const healthSpy = vi.spyOn(systemApi, 'getSystemHealth').mockResolvedValue(FIXTURE_HEALTH);
     vi.spyOn(systemApi, 'getApiRoot').mockResolvedValue({ version: '1.0.0' });

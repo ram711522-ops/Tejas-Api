@@ -95,7 +95,11 @@ function buildAdvisoryNotices(result) {
   return [...new Set(notices)];
 }
 
-export function FuturePredictionPanel({ plants = [], plantsLoading = false }) {
+export function FuturePredictionPanel({
+  plants = [],
+  plantsLoading = false,
+  initialPlantId = '',
+}) {
   const todayYmd = getLocalYmdDate(0);
   const defaultTomorrowYmd = getLocalYmdDate(1);
 
@@ -113,9 +117,12 @@ export function FuturePredictionPanel({ plants = [], plantsLoading = false }) {
   useEffect(() => {
     setPlantId((prev) => {
       if (prev && plants.some((p) => p.plant_id === prev)) return prev;
+      if (initialPlantId && plants.some((p) => p.plant_id === initialPlantId)) {
+        return initialPlantId;
+      }
       return plants[0]?.plant_id || '';
     });
-  }, [plants]);
+  }, [plants, initialPlantId]);
 
   useEffect(() => {
     return () => {

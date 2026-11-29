@@ -6,11 +6,11 @@
   background-color: var(--bg-glass);
   backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--border-subtle);
-  padding: 0 var(--space-5);
+  padding: 0 var(--space-4);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 
 .brandCluster {
@@ -74,9 +74,9 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 12px;
-  font-size: 12px;
+  gap: 5px;
+  padding: 0 9px;
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--text-muted);
   white-space: nowrap;
@@ -186,18 +186,18 @@
   gap: var(--space-3);
 }
 
-@media (max-width: 1340px) {
+@media (max-width: 1520px) {
   .clockChip,
   .navCode {
     display: none;
   }
 
   .navItem {
-    padding: 0 9px;
+    padding: 0 8px;
   }
 }
 
-@media (max-width: 1060px) {
+@media (max-width: 1200px) {
   .brandTag,
   .cmdLabel {
     display: none;

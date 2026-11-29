@@ -3,6 +3,8 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  CalendarClock,
+  CalendarDays,
   Cpu,
   LayoutDashboard,
   Menu,
@@ -24,16 +26,22 @@ import { CommandPalette } from './CommandPalette';
 
 const NAV_ITEMS = [
   { code: '01', to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
-  { code: '02', to: '/plants', label: 'Plants', icon: Cpu },
-  { code: '03', to: '/forecasts', label: 'Forecasts', icon: Zap },
-  { code: '04', to: '/readings', label: 'Readings', icon: Activity },
-  { code: '05', to: '/analytics', label: 'Analytics', icon: BarChart3 },
-  { code: '06', to: '/alerts', label: 'Alerts', icon: AlertTriangle },
-  { code: '07', to: '/settings', label: 'Settings', icon: Settings },
+  { code: '02', to: '/plants', label: 'Solar Plants', icon: Cpu },
+  { code: '03', to: '/historical', label: 'Historical Generation', icon: CalendarDays },
+  { code: '04', to: '/future-prediction', label: 'Future Prediction', icon: CalendarClock },
+  { code: '05', to: '/forecasts', label: 'Forecasts', icon: Zap },
+  { code: '06', to: '/readings', label: 'Actual Readings', icon: Activity },
+  { code: '07', to: '/alerts', label: 'Comparison & Alerts', icon: AlertTriangle },
+  { code: '08', to: '/analytics', label: 'Analytics', icon: BarChart3 },
+  { code: '09', to: '/settings', label: 'Settings', icon: Settings },
 ];
 
-const MOBILE_PRIMARY = NAV_ITEMS.filter((i) => ['/', '/plants', '/forecasts', '/alerts'].includes(i.to));
-const MOBILE_SECONDARY = NAV_ITEMS.filter((i) => ['/readings', '/analytics', '/settings'].includes(i.to));
+const MOBILE_PRIMARY = NAV_ITEMS.filter((i) =>
+  ['/', '/plants', '/historical', '/future-prediction'].includes(i.to)
+);
+const MOBILE_SECONDARY = NAV_ITEMS.filter((i) =>
+  ['/forecasts', '/readings', '/alerts', '/analytics', '/settings'].includes(i.to)
+);
 
 export function CommandNav() {
   const { settings, toggleTheme } = useSettings();

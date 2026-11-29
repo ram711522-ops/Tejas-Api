@@ -41,6 +41,239 @@
   color: var(--text-inverse);
 }
 
+/* Welcome & Plant Selector */
+.welcomeCard {
+  padding: 20px 22px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-accent);
+  background:
+    radial-gradient(520px 200px at 94% 10%, rgba(245, 158, 11, 0.11), transparent 72%),
+    var(--bg-surface);
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr);
+  gap: 20px;
+  align-items: center;
+}
+
+.welcomeMain {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.welcomeTitle {
+  font-family: var(--font-display);
+  font-size: clamp(1.3rem, 2.2vw, 1.7rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
+}
+
+.welcomeSubtitle {
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+  max-width: 62ch;
+}
+
+.welcomeControls {
+  padding: 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.selectorWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.selectorLabel {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--text-muted);
+}
+
+.selectedPlantMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.welcomeActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.kpiRail5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+/* Core Feature Cards */
+.sectionBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.featureGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.featureCard {
+  padding: 16px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color var(--transition-fast);
+}
+
+.featureCard:hover {
+  border-color: var(--border-accent);
+}
+
+.featureTop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.featureIcon {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-accent);
+  flex-shrink: 0;
+}
+
+.tone_info {
+  color: var(--color-predicted);
+}
+
+.tone_success {
+  color: var(--color-success);
+}
+
+.tone_warning {
+  color: var(--color-warning);
+}
+
+.featureTitle {
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.featureDesc {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  flex: 1;
+}
+
+.featureFooter {
+  padding-top: 6px;
+  display: flex;
+  align-items: center;
+}
+
+/* Explore TEJAS Guided Sequence */
+.explorePanel {
+  padding: 16px 18px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.exploreHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.exploreList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.exploreStep {
+  min-width: 0;
+}
+
+.exploreLink {
+  height: 100%;
+  padding: 11px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.exploreLink:hover {
+  border-color: var(--border-accent);
+  background-color: var(--bg-surface-elevated);
+}
+
+.exploreBadge {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--color-accent);
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  background-color: var(--color-accent-soft);
+  flex-shrink: 0;
+}
+
+.exploreLabel {
+  flex: 1;
+  line-height: 1.35;
+}
+
+.exploreArrow {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
 .heroGrid {
   display: grid;
   grid-template-columns: minmax(0, 1.8fr) minmax(300px, 1fr);
@@ -129,14 +362,32 @@
   min-width: 0;
 }
 
+@media (max-width: 1280px) {
+  .kpiRail5 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .exploreList {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 1120px) {
+  .welcomeCard,
   .heroGrid,
   .bottomGrid {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .featureGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
-@media (max-width: 680px) {
+@media (max-width: 720px) {
+  .kpiRail5,
+  .featureGrid,
+  .exploreList,
   .plantsGrid {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as forecastsApi from '../api/forecastsApi';
@@ -123,14 +123,24 @@ describe('Stage 4 — Future Date & Time Solar Prediction UI', () => {
     expect(await screen.findByLabelText('Future prediction result')).toBeInTheDocument();
     expect(screen.getByText('(8.50 MW)')).toBeInTheDocument();
     expect(screen.getByText('Forecast Preview — Not Saved')).toBeInTheDocument();
-    expect(screen.getByText(/32\.1/)).toBeInTheDocument();
-    expect(screen.getByText(/38/)).toBeInTheDocument();
-    expect(screen.getByText(/0\.810/)).toBeInTheDocument();
-    expect(screen.getByText('810')).toBeInTheDocument();
+
+    const ambientCell = screen.getByText('Ambient Temp').closest('div').parentElement;
+    expect(within(ambientCell).getByText(/32\.1/)).toBeInTheDocument();
+
+    const humidityCell = screen.getByText('Humidity').closest('div').parentElement;
+    expect(within(humidityCell).getByText(/38/)).toBeInTheDocument();
+
+    const irradiationCell = screen.getByText('Irradiation').closest('div').parentElement;
+    expect(within(irradiationCell).getByText(/0\.810/)).toBeInTheDocument();
+
+    const radiationCell = screen.getByText('Shortwave Radiation').closest('div').parentElement;
+    expect(within(radiationCell).getByText('810')).toBeInTheDocument();
+
     expect(screen.getByText('53.79 °C')).toBeInTheDocument();
     expect(screen.getByText('104.5%')).toBeInTheDocument();
     expect(screen.getByText('8,500 kW (8.50 MW)')).toBeInTheDocument();
     expect(screen.getByText('svr-pipeline-sklearn-1.8.0')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Why This Prediction?' })).toBeInTheDocument();
 
     // Informational advisory warnings (role=status, NOT fatal alert)
     const advisoryRegion = screen.getByRole('status');

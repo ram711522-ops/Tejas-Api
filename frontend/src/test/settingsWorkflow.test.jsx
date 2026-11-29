@@ -1,12 +1,38 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as systemApi from '../api/systemApi';
 import { ToastContainer } from '../components/feedback/ToastContainer';
 import { SettingsProvider } from '../context/SettingsContext';
 import { ToastProvider } from '../context/ToastContext';
 import { FIXTURE_HEALTH } from './fixtures/dashboardFixtures';
 import { SettingsPage } from '../pages/SettingsPage';
+
+function createMemoryStorage() {
+  const store = new Map();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key) {
+      const normalized = String(key);
+      return store.has(normalized) ? store.get(normalized) : null;
+    },
+    key(index) {
+      if (index < 0 || index >= store.size) return null;
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key) {
+      store.delete(String(key));
+    },
+    setItem(key, value) {
+      store.set(String(key), String(value));
+    },
+  };
+}
 
 function renderSettings() {
   return render(
@@ -22,7 +48,20 @@ function renderSettings() {
 }
 
 describe('Phase 11 — Settings & System Diagnostics workflow', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', createMemoryStorage());
+    vi.stubGlobal('sessionStorage', createMemoryStorage());
+    delete document.documentElement.dataset.theme;
+  });
+
+  afterAll(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
   it('renders live system status, section navigation, validates inputs, and persists preferences & theme across reloads', async () => {
+    vi.stubEnv('VITE_API_USERNAME', '');
+    vi.stubEnv('VITE_API_PASSWORD', '');
     vi.spyOn(systemApi, 'getSystemHealth').mockResolvedValue(FIXTURE_HEALTH);
     vi.spyOn(systemApi, 'getApiRoot').mockResolvedValue({
       message: 'TEJAS Solar Prediction API is running',
@@ -40,9 +79,9 @@ describe('Phase 11 — Settings & System Diagnostics workflow', () => {
     expect(screen.getByText('Database connection successful.')).toBeInTheDocument();
 
     // Appearance: Dark default -> switch to Light -> persisted in localStorage
-    expect(document.documentElement.dataset.theme).toBe('dark');
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'));
     fireEvent.click(screen.getByRole('button', { name: /Alabaster Light/i }));
-    expect(document.documentElement.dataset.theme).toBe('light');
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('light'));
 
     // Preferences: change defaultDateWindow & pollingIntervalMs
     fireEvent.change(screen.getByLabelText('Default Telemetry Date Window'), {

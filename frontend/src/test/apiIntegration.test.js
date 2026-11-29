@@ -1,6 +1,6 @@
 // @vitest-environment node
 import http from 'node:http';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { listAlerts, updateAlert } from '../api/alertsApi';
 import { clearApiCache } from '../api/cache';
 import { setClientBaseUrl } from '../api/client';
@@ -273,6 +273,10 @@ describe('Phase 5 API Integration Layer (HTTP, CORS, Basic Auth, Caching, Contra
     await new Promise((resolve) => server.close(resolve));
   });
 
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   beforeEach(() => {
     clearApiCache();
     clearStoredAuthCredentials();
@@ -357,20 +361,26 @@ describe('Phase 5 API Integration Layer (HTTP, CORS, Basic Auth, Caching, Contra
 
   it('handles HTTP Basic Auth optionally (401 when backend enforces auth, 200 when credentials provided)', async () => {
     requireAuth = true;
+    vi.stubEnv('VITE_API_USERNAME', '');
+    vi.stubEnv('VITE_API_PASSWORD', '');
 
-    // Without credentials -> clean normalized 401
-    await expect(listPlants()).rejects.toMatchObject({
-      status: 401,
-      isAuthError: true,
-      message: 'Invalid credentials',
-    });
-    expect(lastAuthHeader).toBeNull();
+    try {
+      // Without credentials -> clean normalized 401
+      await expect(listPlants()).rejects.toMatchObject({
+        status: 401,
+        isAuthError: true,
+        message: 'Invalid credentials',
+      });
+      expect(lastAuthHeader).toBeNull();
 
-    // With credentials set via auth utility -> sends Basic Auth header cleanly
-    setStoredAuthCredentials('tejas_admin', 'root');
-    const plants = await listPlants(undefined, { force: true });
-    expect(plants).toHaveLength(1);
-    expect(lastAuthHeader).toBe(`Basic ${Buffer.from('tejas_admin:root').toString('base64')}`);
+      // With credentials set via auth utility -> sends Basic Auth header cleanly
+      setStoredAuthCredentials('tejas_admin', 'root');
+      const plants = await listPlants(undefined, { force: true });
+      expect(plants).toHaveLength(1);
+      expect(lastAuthHeader).toBe(`Basic ${Buffer.from('tejas_admin:root').toString('base64')}`);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('enforces client-side request contract safety before dispatching invalid payloads', async () => {

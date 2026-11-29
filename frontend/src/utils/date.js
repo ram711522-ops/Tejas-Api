@@ -68,3 +68,41 @@ export function formatRelativeTime(isoString) {
   const diffDays = Math.round(diffHours / 24);
   return rtf.format(diffDays, 'day');
 }
+
+export function getLocalYmdDate(offsetDays = 0, baseDate = new Date()) {
+  const d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + offsetDays);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+export function formatHour12Label(hour) {
+  const h = Number(hour);
+  if (!Number.isInteger(h) || h < 0 || h > 23) return String(hour);
+  const suffix = h < 12 ? 'AM' : 'PM';
+  const hour12 = h % 12 === 0 ? 12 : h % 12;
+  const hour24 = String(h).padStart(2, '0');
+  return `${hour12}:00 ${suffix} (${hour24}:00)`;
+}
+
+export function formatForecastDateTime(localIso, targetDate, targetHour) {
+  if (localIso && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(localIso)) {
+    const [datePart, timePart] = localIso.split('T');
+    const [y, m, d] = datePart.split('-').map(Number);
+    const hr = Number(timePart.split(':')[0]);
+    const labelDate = new Intl.DateTimeFormat(undefined, {
+      year: 'numeric',
+      month: 'short',
+      day: '2-digit',
+      timeZone: 'UTC',
+    }).format(new Date(Date.UTC(y, m - 1, d)));
+    const suffix = hr < 12 ? 'AM' : 'PM';
+    const hour12 = hr % 12 === 0 ? 12 : hr % 12;
+    return `${labelDate} at ${hour12}:00 ${suffix}`;
+  }
+  if (targetDate !== undefined && targetHour !== undefined) {
+    return `${targetDate} • ${formatHour12Label(targetHour)}`;
+  }
+  return localIso || '—';
+}

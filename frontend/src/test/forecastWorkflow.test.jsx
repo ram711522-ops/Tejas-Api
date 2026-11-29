@@ -88,10 +88,11 @@ describe('Phase 7 — Forecast Intelligence workflow', () => {
     expect(weatherSpy).toHaveBeenCalledWith('TEJAS001', undefined, { force: false });
 
     // 2. Switch selected plant -> re-fetches weather for TEJAS002
+    const autoSection = screen.getByLabelText('Automatic Forecast Intelligence Workflow');
     fireEvent.change(screen.getByLabelText(/01 · Target Solar Plant/i), {
       target: { value: 'TEJAS002' },
     });
-    expect(await screen.findByText(/Kurnool East Array/i)).toBeInTheDocument();
+    expect(await within(autoSection).findByText(/Kurnool East Array/i)).toBeInTheDocument();
     expect(weatherSpy).toHaveBeenCalledWith('TEJAS002', undefined, { force: false });
 
     // 3. Preview only — must NOT save automatically

@@ -241,6 +241,41 @@ export function sanitizeSolarInput(payload) {
   };
 }
 
+export function sanitizeFuturePredictionParams({ plantId, date, hour }) {
+  const cleanPlantId = String(plantId || '').trim();
+  if (!cleanPlantId || cleanPlantId.length > 50 || !PLANT_ID_REGEX.test(cleanPlantId)) {
+    throw new Error('Select a valid solar plant before generating a prediction.');
+  }
+
+  const cleanDate = String(date || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    throw new Error('Target date must be a valid YYYY-MM-DD date.');
+  }
+  const [year, month, day] = cleanDate.split('-').map(Number);
+  const utcCheck = new Date(Date.UTC(year, month - 1, day));
+  if (
+    utcCheck.getUTCFullYear() !== year ||
+    utcCheck.getUTCMonth() + 1 !== month ||
+    utcCheck.getUTCDate() !== day
+  ) {
+    throw new Error('Target date is not a valid calendar date.');
+  }
+
+  if (typeof hour === 'boolean' || hour === '' || hour === null || hour === undefined) {
+    throw new Error('Target hour must be an integer between 0 and 23.');
+  }
+  const cleanHour = typeof hour === 'number' ? hour : Number(String(hour).trim());
+  if (!Number.isInteger(cleanHour) || cleanHour < 0 || cleanHour > 23) {
+    throw new Error('Target hour must be an integer between 0 and 23.');
+  }
+
+  return {
+    plant_id: cleanPlantId,
+    date: cleanDate,
+    hour: cleanHour,
+  };
+}
+
 // ---------------- Response Contract Guards ----------------
 
 export function validateHealthResponse(data) {
@@ -310,5 +345,14 @@ export function validateCompareResponse(data) {
   if (typeof obj.plant_id !== 'string' || typeof obj.deviation_detected !== 'boolean') {
     throw new Error('Invalid compare response.');
   }
+  return obj;
+}
+
+export function validateFuturePredictionResponse(data) {
+  const obj = assertObject(data, 'future prediction');
+  if (typeof obj.plant_id !== 'string') {
+    throw new Error('Invalid future prediction response: missing plant_id.');
+  }
+  assertFiniteNumber(obj.predicted_power_kw, 'predicted_power_kw');
   return obj;
 }

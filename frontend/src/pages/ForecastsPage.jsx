@@ -50,6 +50,7 @@ import { StatusIndicator } from '../components/data-display/StatusIndicator';
 import { ConfirmDialog } from '../components/feedback/ConfirmDialog';
 import { EmptyState } from '../components/feedback/EmptyState';
 import { ErrorState } from '../components/feedback/ErrorState';
+import { FuturePredictionPanel } from '../components/forecasts/FuturePredictionPanel';
 import { ForecastFormModal } from '../components/forms/ForecastFormModal';
 import { PageHeader } from '../components/layout/PageHeader';
 import { useToast } from '../context/ToastContext';
@@ -550,6 +551,9 @@ export function ForecastsPage() {
           loading={loading}
         />
       </section>
+
+      {/* Future Date & Time Solar Power Predictor (GET /plants/{plant_id}/predict/future) */}
+      <FuturePredictionPanel plants={plants} plantsLoading={loading} />
 
       {/* Main Forecast Intelligence Workbench */}
       <div className={styles.workflowGrid}>

@@ -1,6 +1,10 @@
 import { invalidateApiCache } from './cache';
 import { apiClient } from './client';
-import { sanitizeSolarInput } from './contracts';
+import {
+  sanitizeFuturePredictionParams,
+  sanitizeSolarInput,
+  validateFuturePredictionResponse,
+} from './contracts';
 
 export async function predictManual(payload, signal) {
   const cleanPayload = sanitizeSolarInput(payload);
@@ -14,6 +18,21 @@ export async function previewAutomaticPrediction(plantId, signal) {
     { signal }
   );
   return data;
+}
+
+export async function predictFuturePower(plantId, date, hour, signal) {
+  const clean = sanitizeFuturePredictionParams({ plantId, date, hour });
+  const { data } = await apiClient.get(
+    `/plants/${encodeURIComponent(clean.plant_id)}/predict/future`,
+    {
+      params: {
+        date: clean.date,
+        hour: clean.hour,
+      },
+      signal,
+    }
+  );
+  return validateFuturePredictionResponse(data);
 }
 
 export async function runAutomaticPrediction(plantId) {

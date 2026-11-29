@@ -7,6 +7,7 @@ import {
   Droplets,
   Gauge,
   Info,
+  Lightbulb,
   Loader2,
   Sparkles,
   Sun,
@@ -20,6 +21,7 @@ import {
   formatHour12Label,
   getLocalYmdDate,
 } from '../../utils/date';
+import { buildFuturePredictionExplanation } from '../../utils/predictionExplanation';
 import { StatusIndicator } from '../data-display/StatusIndicator';
 import { EmptyState } from '../feedback/EmptyState';
 import { ErrorState } from '../feedback/ErrorState';
@@ -127,6 +129,7 @@ export function FuturePredictionPanel({ plants = [], plantsLoading = false }) {
   );
 
   const advisoryNotices = useMemo(() => buildAdvisoryNotices(result), [result]);
+  const explanation = useMemo(() => buildFuturePredictionExplanation(result), [result]);
 
   const executePrediction = async () => {
     setValidationError('');
@@ -462,6 +465,32 @@ export function FuturePredictionPanel({ plants = [], plantsLoading = false }) {
                     </div>
                   </div>
                 </div>
+
+                {/* Why This Prediction? */}
+                {explanation ? (
+                  <div className={styles.explanationCard} aria-label="Why This Prediction?">
+                    <div className={styles.explanationHeader}>
+                      <Lightbulb
+                        size={14}
+                        style={{ color: 'var(--color-accent)', flexShrink: 0 }}
+                      />
+                      <h3 className={styles.explanationTitle}>{explanation.title}</h3>
+                    </div>
+                    <ul className={styles.explanationList}>
+                      {explanation.factors.map((factor) => (
+                        <li
+                          key={factor.key || factor.label}
+                          className={styles.explanationItem}
+                        >
+                          {factor.detail}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className={styles.explanationSummary}>
+                      <strong>Overall:</strong> {explanation.summary}
+                    </p>
+                  </div>
+                ) : null}
 
                 {/* Informational / Advisory Warnings */}
                 {advisoryNotices.length > 0 ? (

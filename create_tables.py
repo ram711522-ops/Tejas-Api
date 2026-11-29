@@ -3,7 +3,6 @@ from plants.models import Plant
 from readings.models import Reading
 from forecasts.models import Forecast
 from alerts.models import Alert
-from alerts.models import Alert
 
 
 def create_tables():

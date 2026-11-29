@@ -1,8 +1,9 @@
 """
-Fetches current weather from Open-Meteo (no API key needed).
+Fetches current and hourly forecast weather from Open-Meteo (no API key needed).
 This file only talks to Open-Meteo. It does not touch the database.
 """
 
+from datetime import date, datetime, timedelta, timezone
 import logging
 import math
 
@@ -31,7 +32,8 @@ def _clean_number(value):
     return value if math.isfinite(value) else None
 
 
-def fetch_current_weather(latitude, longitude) -> dict:
+def _validate_coordinates(latitude, longitude) -> tuple[float, float]:
+    """Validate and normalize plant latitude/longitude coordinates."""
     lat = _clean_number(latitude)
     lon = _clean_number(longitude)
 
@@ -40,13 +42,15 @@ def fetch_current_weather(latitude, longitude) -> dict:
     if not (-90 <= lat <= 90) or not (-180 <= lon <= 180):
         raise WeatherServiceError("Plant coordinates are out of range.", 422)
 
-    params = {
-        "latitude": lat,
-        "longitude": lon,
-        "current": "temperature_2m,relative_humidity_2m,shortwave_radiation",
-        "timezone": "auto",
-    }
+    return lat, lon
 
+
+def _request_open_meteo(
+    params: dict,
+    *,
+    target_date: date | None = None,
+) -> dict:
+    """Perform an Open-Meteo forecast GET request and return parsed JSON."""
     try:
         response = requests.get(
             OPEN_METEO_URL, params=params, timeout=REQUEST_TIMEOUT_SECONDS
@@ -58,15 +62,58 @@ def fetch_current_weather(latitude, longitude) -> dict:
         logger.exception("Open-Meteo request failed")
         raise WeatherServiceError("Could not reach the weather service.", 502) from None
 
+    if response.status_code == 400 and target_date is not None:
+        reason = ""
+        try:
+            err_body = response.json()
+            if isinstance(err_body, dict):
+                reason = str(err_body.get("reason") or "")
+        except (ValueError, TypeError):
+            reason = ""
+        logger.warning("Open-Meteo rejected hourly forecast request: %s", reason)
+        if target_date < datetime.now(timezone.utc).date():
+            raise WeatherServiceError(
+                "Target date and hour must be in the future.",
+                422,
+            )
+        raise WeatherServiceError(
+            "Requested date is outside the available Open-Meteo forecast horizon "
+            "(up to 16 days ahead).",
+            422,
+        )
+
     if response.status_code != 200:
         logger.warning("Open-Meteo returned status %s", response.status_code)
         raise WeatherServiceError("Weather service returned an error.", 502)
 
     try:
         body = response.json()
+    except (ValueError, TypeError):
+        logger.exception("Invalid Open-Meteo JSON response")
+        raise WeatherServiceError("Weather service returned invalid data.", 502) from None
+
+    if not isinstance(body, dict):
+        raise WeatherServiceError("Weather service returned invalid data.", 502)
+
+    return body
+
+
+def fetch_current_weather(latitude, longitude) -> dict:
+    lat, lon = _validate_coordinates(latitude, longitude)
+
+    params = {
+        "latitude": lat,
+        "longitude": lon,
+        "current": "temperature_2m,relative_humidity_2m,shortwave_radiation",
+        "timezone": "auto",
+    }
+
+    body = _request_open_meteo(params)
+
+    try:
         current = body["current"]
         units = body.get("current_units", {})
-    except (ValueError, KeyError, TypeError):
+    except (KeyError, TypeError):
         logger.exception("Invalid Open-Meteo response")
         raise WeatherServiceError("Weather service returned invalid data.", 502) from None
 
@@ -86,6 +133,104 @@ def fetch_current_weather(latitude, longitude) -> dict:
         "shortwave_radiation_w_m2": radiation,
         # Plain unit conversion (W/m2 -> kW/m2) to match the model's
         # IRRADIATION scale. Still an estimate, not a panel sensor reading.
+        "irradiation_kw_m2": round(radiation / 1000, 4) if radiation is not None else None,
+        "units": {
+            "temperature": units.get("temperature_2m", "°C"),
+            "humidity": units.get("relative_humidity_2m", "%"),
+            "radiation": units.get("shortwave_radiation", "W/m²"),
+        },
+    }
+
+
+def fetch_hourly_weather(
+    latitude,
+    longitude,
+    target_date: date | str,
+    hour: int,
+) -> dict:
+    """Fetch hourly Open-Meteo weather for a specific local date and hour (0-23)."""
+    lat, lon = _validate_coordinates(latitude, longitude)
+
+    if isinstance(target_date, str):
+        try:
+            target_date = date.fromisoformat(target_date.strip())
+        except ValueError:
+            raise WeatherServiceError(
+                "Target date must be a valid YYYY-MM-DD date.", 422
+            ) from None
+    elif not isinstance(target_date, date):
+        raise WeatherServiceError("Target date must be a valid YYYY-MM-DD date.", 422)
+
+    if isinstance(hour, bool) or not isinstance(hour, int) or not (0 <= hour <= 23):
+        raise WeatherServiceError(
+            "Target hour must be an integer between 0 and 23.", 422
+        )
+
+    date_str = target_date.isoformat()
+    params = {
+        "latitude": lat,
+        "longitude": lon,
+        "hourly": "temperature_2m,relative_humidity_2m,shortwave_radiation",
+        "start_date": date_str,
+        "end_date": date_str,
+        "timezone": "auto",
+    }
+
+    body = _request_open_meteo(params, target_date=target_date)
+
+    hourly = body.get("hourly")
+    if not isinstance(hourly, dict):
+        logger.warning("Open-Meteo hourly payload missing 'hourly' object")
+        raise WeatherServiceError("Weather service returned invalid hourly data.", 502)
+
+    times = hourly.get("time")
+    temps = hourly.get("temperature_2m")
+    humidities = hourly.get("relative_humidity_2m")
+    radiations = hourly.get("shortwave_radiation")
+    units = body.get("hourly_units") if isinstance(body.get("hourly_units"), dict) else {}
+
+    if not isinstance(times, list) or not isinstance(temps, list) or not isinstance(radiations, list):
+        raise WeatherServiceError("Weather service returned incomplete hourly series.", 502)
+
+    target_slot = f"{date_str}T{hour:02d}:00"
+    try:
+        idx = times.index(target_slot)
+    except ValueError:
+        if target_date > datetime.now(timezone.utc).date() + timedelta(days=14):
+            raise WeatherServiceError(
+                "Requested date is outside the available Open-Meteo forecast horizon.",
+                422,
+            ) from None
+        raise WeatherServiceError(
+            "Weather service did not return hourly data for the requested date and hour.",
+            502,
+        ) from None
+
+    if idx >= len(temps) or idx >= len(radiations):
+        raise WeatherServiceError(
+            "Weather service returned mismatched hourly data.", 502
+        )
+
+    temperature = _clean_number(temps[idx])
+    humidity = (
+        _clean_number(humidities[idx])
+        if isinstance(humidities, list) and idx < len(humidities)
+        else None
+    )
+    radiation = _clean_number(radiations[idx])
+
+    if temperature is None and humidity is None and radiation is None:
+        raise WeatherServiceError(
+            "Weather service returned no usable values for the requested hour.", 502
+        )
+
+    return {
+        "source": "open-meteo",
+        "forecast_time_local": times[idx],
+        "timezone": body.get("timezone"),
+        "ambient_temperature_c": temperature,
+        "relative_humidity_percent": humidity,
+        "shortwave_radiation_w_m2": radiation,
         "irradiation_kw_m2": round(radiation / 1000, 4) if radiation is not None else None,
         "units": {
             "temperature": units.get("temperature_2m", "°C"),

@@ -2,7 +2,7 @@ import json
 import logging
 import math
 import os
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -10,7 +10,7 @@ import joblib
 import pandas as pd
 from dotenv import load_dotenv
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -30,7 +30,11 @@ from plants.router import (
 )
 from readings.router import router as readings_router
 from weather.router import router as weather_router
-from weather.service import WeatherServiceError, fetch_current_weather
+from weather.service import (
+    WeatherServiceError,
+    fetch_current_weather,
+    fetch_hourly_weather,
+)
 
 
 # --------------------------------------------------
@@ -271,23 +275,28 @@ def predict(
 # installed capacity. This is an APPROXIMATION, not a calibrated forecast.
 # The final value is also limited to the installed capacity.
 
-def _compute_automatic_prediction(plant_id: str, db: Session):
-    """Shared pipeline for GET (preview) and POST (save).
-
-    Returns (result_dict, local_time). Raises HTTPException on any failure,
-    so callers never get a half-finished prediction. Never writes to the DB.
-    """
-    # 1. Registered plant (404 if missing, safe 500 on database errors)
+def _load_plant_for_prediction(plant_id: str, db: Session) -> dict:
+    """Fetch registered plant metadata for prediction (404 if missing)."""
     try:
         plant = get_plant_or_404(db, plant_id)
-        plant_name = plant.plant_name
-        latitude = plant.latitude
-        longitude = plant.longitude
-        capacity_kw = float(plant.installed_capacity_mw) * 1000
+        return {
+            "plant_name": plant.plant_name,
+            "latitude": plant.latitude,
+            "longitude": plant.longitude,
+            "capacity_kw": float(plant.installed_capacity_mw) * 1000,
+        }
     except SQLAlchemyError as error:
-        raise_database_error(db, error, "reading a plant for automatic prediction")
+        raise_database_error(db, error, "reading a plant for prediction")
 
-    # 2. Registered plant -> model plant code (default to 0 for newly registered plants)
+
+def _run_scaled_prediction(
+    plant_id: str,
+    capacity_kw: float,
+    ambient: float,
+    irradiation: float,
+    hour_decimal: float,
+) -> dict:
+    """Run SVR model prediction and scale output to the plant's installed capacity."""
     is_mapped_plant = plant_id in PLANT_MODEL_CODES
     model_plant_code = PLANT_MODEL_CODES.get(plant_id, 0)
     training_plant_id = PLANT_IDS[model_plant_code]
@@ -304,41 +313,12 @@ def _compute_automatic_prediction(plant_id: str, db: Session):
             detail="Prediction is not configured correctly. Please contact the administrator.",
         )
 
-    # 3. Current weather at the plant's stored coordinates
-    try:
-        weather = fetch_current_weather(latitude, longitude)
-    except WeatherServiceError as error:
-        raise HTTPException(status_code=error.status_code, detail=error.message)
-
-    ambient = weather["ambient_temperature_c"]
-    irradiation = weather["irradiation_kw_m2"]
-
-    if ambient is None or irradiation is None:
-        raise HTTPException(
-            status_code=502,
-            detail="Weather data is missing temperature or radiation.",
-        )
-
-    # 4. Estimated module temperature
     module_temperature = 1.026476 * ambient + 28.363679 * irradiation - 2.138474
 
-    # 5. Time features from the plant's LOCAL observation time
-    #    (decimal hour, the same encoding used in training)
-    try:
-        observed_at = datetime.fromisoformat(weather["observed_at_local"])
-        local_time = observed_at.replace(tzinfo=ZoneInfo(weather["timezone"]))
-    except Exception:
-        raise HTTPException(
-            status_code=502,
-            detail="Weather observation time is invalid.",
-        )
-
-    hour_decimal = local_time.hour + local_time.minute / 60
     angle = 2 * math.pi * hour_decimal / 24
     hour_sin = math.sin(angle)
     hour_cos = math.cos(angle)
 
-    # 6. Validate model input
     try:
         model_input = SolarInput(
             plant_code=model_plant_code,
@@ -354,7 +334,6 @@ def _compute_automatic_prediction(plant_id: str, db: Session):
             detail="Weather values are outside the model's accepted range.",
         )
 
-    # 7. Run the existing model
     try:
         input_frame = pd.DataFrame(
             [{f: getattr(model_input, f) for f in config["features"]}]
@@ -371,28 +350,90 @@ def _compute_automatic_prediction(plant_id: str, db: Session):
             detail="Prediction failed. Please try again.",
         )
 
-    # 8. Scale to the registered plant, then limit to installed capacity
     raw_nonnegative = max(0.0, raw_prediction)
     capacity_factor = raw_nonnegative / training_capacity_kw
     scaled_prediction = capacity_factor * capacity_kw
     limited_prediction = min(scaled_prediction, capacity_kw)
 
+    return {
+        "is_mapped_plant": is_mapped_plant,
+        "model_plant_code": model_plant_code,
+        "training_plant_id": training_plant_id,
+        "training_capacity_kw": training_capacity_kw,
+        "module_temperature": module_temperature,
+        "hour_sin": hour_sin,
+        "hour_cos": hour_cos,
+        "raw_prediction": raw_prediction,
+        "capacity_factor": capacity_factor,
+        "scaled_prediction": scaled_prediction,
+        "limited_prediction": limited_prediction,
+        "prediction_exceeds_capacity": scaled_prediction > capacity_kw,
+    }
+
+
+def _compute_automatic_prediction(plant_id: str, db: Session):
+    """Shared pipeline for GET (preview) and POST (save).
+
+    Returns (result_dict, local_time). Raises HTTPException on any failure,
+    so callers never get a half-finished prediction. Never writes to the DB.
+    """
+    plant_info = _load_plant_for_prediction(plant_id, db)
+    plant_name = plant_info["plant_name"]
+    latitude = plant_info["latitude"]
+    longitude = plant_info["longitude"]
+    capacity_kw = plant_info["capacity_kw"]
+
+    # Current weather at the plant's stored coordinates
+    try:
+        weather = fetch_current_weather(latitude, longitude)
+    except WeatherServiceError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.message)
+
+    ambient = weather["ambient_temperature_c"]
+    irradiation = weather["irradiation_kw_m2"]
+
+    if ambient is None or irradiation is None:
+        raise HTTPException(
+            status_code=502,
+            detail="Weather data is missing temperature or radiation.",
+        )
+
+    # Time features from the plant's LOCAL observation time
+    # (decimal hour, the same encoding used in training)
+    try:
+        observed_at = datetime.fromisoformat(weather["observed_at_local"])
+        local_time = observed_at.replace(tzinfo=ZoneInfo(weather["timezone"]))
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="Weather observation time is invalid.",
+        )
+
+    hour_decimal = local_time.hour + local_time.minute / 60
+    pred = _run_scaled_prediction(
+        plant_id=plant_id,
+        capacity_kw=capacity_kw,
+        ambient=ambient,
+        irradiation=irradiation,
+        hour_decimal=hour_decimal,
+    )
+
     result = {
         "plant_id": plant_id,
         "plant_name": plant_name,
-        "model_plant_code": model_plant_code,
+        "model_plant_code": pred["model_plant_code"],
         "plant_capacity_kw": round(capacity_kw, 2),
         # Raw output is at the TRAINING plant's scale. Do not read it as
         # this plant's power.
-        "raw_model_prediction_kw": round(raw_prediction, 2),
-        "training_plant_id": training_plant_id,
-        "training_capacity_kw": training_capacity_kw,
-        "capacity_factor": round(capacity_factor, 4),
-        "scaled_prediction_kw": round(scaled_prediction, 2),
-        "predicted_power_kw": round(limited_prediction, 2),
+        "raw_model_prediction_kw": round(pred["raw_prediction"], 2),
+        "training_plant_id": pred["training_plant_id"],
+        "training_capacity_kw": pred["training_capacity_kw"],
+        "capacity_factor": round(pred["capacity_factor"], 4),
+        "scaled_prediction_kw": round(pred["scaled_prediction"], 2),
+        "predicted_power_kw": round(pred["limited_prediction"], 2),
         # True when the scaled value had to be clipped to installed capacity.
         # Clipping is a safeguard, not calibration.
-        "prediction_exceeds_capacity": scaled_prediction > capacity_kw,
+        "prediction_exceeds_capacity": pred["prediction_exceeds_capacity"],
         "scaling_note": (
             "Raw model output was converted to a capacity factor using the "
             "training plant's reference output and scaled to this plant's "
@@ -403,11 +444,11 @@ def _compute_automatic_prediction(plant_id: str, db: Session):
         "timezone": weather["timezone"],
         "inputs_used": {
             "plant_code": {
-                "value": model_plant_code,
+                "value": pred["model_plant_code"],
                 "source": (
                     "Mapped from registered plant ID"
-                    if is_mapped_plant
-                    else f"Defaulted to training plant {training_plant_id} baseline"
+                    if pred["is_mapped_plant"]
+                    else f"Defaulted to training plant {pred['training_plant_id']} baseline"
                 ),
             },
             "AMBIENT_TEMPERATURE": {
@@ -421,23 +462,293 @@ def _compute_automatic_prediction(plant_id: str, db: Session):
                 "source": "Open-Meteo shortwave radiation",
             },
             "MODULE_TEMPERATURE": {
-                "value": round(module_temperature, 2),
+                "value": round(pred["module_temperature"], 2),
                 "unit": "°C",
                 "source": "Estimated, not measured",
                 "method": "1.026476 × ambient + 28.363679 × irradiation - 2.138474",
             },
             "hour_sin": {
-                "value": round(hour_sin, 6),
+                "value": round(pred["hour_sin"], 6),
                 "source": "Calculated from local observation time",
             },
             "hour_cos": {
-                "value": round(hour_cos, 6),
+                "value": round(pred["hour_cos"], 6),
                 "source": "Calculated from local observation time",
             },
         },
     }
 
     return result, local_time
+
+
+def _build_future_prediction_explanation(
+    *,
+    predicted_power_kw: float,
+    installed_capacity_kw: float,
+    capacity_factor: float,
+    irradiation_kw_m2: float,
+    ambient_temperature_c: float,
+    module_temperature_c: float,
+    relative_humidity_percent: float | None,
+    prediction_exceeds_capacity: bool,
+) -> dict:
+    """Build a factual, engineer-friendly explanation from forecast inputs and output."""
+    predicted_mw = predicted_power_kw / 1000.0
+    capacity_pct = (
+        (predicted_power_kw / installed_capacity_kw) * 100.0
+        if installed_capacity_kw > 0
+        else capacity_factor * 100.0
+    )
+
+    factors: list[dict[str, str]] = []
+
+    if irradiation_kw_m2 <= 0:
+        irrad_text = (
+            f"Solar irradiation: {irradiation_kw_m2:.3f} kW/m² (no sunlight at this hour), "
+            "leaving no solar energy available for generation. Lower irradiation reduces expected generation."
+        )
+    elif irradiation_kw_m2 <= config["daytime_irradiation"]:
+        irrad_text = (
+            f"Solar irradiation: {irradiation_kw_m2:.3f} kW/m² (very low irradiance), "
+            "which limits available solar energy. Lower irradiation generally reduces expected generation."
+        )
+    elif irradiation_kw_m2 < 0.35:
+        irrad_text = (
+            f"Solar irradiation: {irradiation_kw_m2:.3f} kW/m² (low to moderate irradiance), "
+            "providing limited solar energy for generation. Lower irradiation generally reduces expected output compared with peak sun hours."
+        )
+    elif irradiation_kw_m2 < 0.70:
+        irrad_text = (
+            f"Solar irradiation: {irradiation_kw_m2:.3f} kW/m², providing reasonable solar energy for generation. "
+            "Higher irradiation generally supports higher generation."
+        )
+    else:
+        irrad_text = (
+            f"Solar irradiation: {irradiation_kw_m2:.3f} kW/m² (strong irradiance), "
+            "providing abundant solar energy that supports higher expected generation."
+        )
+
+    factors.append({"key": "irradiation", "label": "Solar Irradiation", "detail": irrad_text})
+
+    factors.append(
+        {
+            "key": "ambient_temperature",
+            "label": "Ambient Temperature",
+            "detail": f"Ambient temperature: {ambient_temperature_c:.1f}°C.",
+        }
+    )
+
+    if module_temperature_c >= 45.0:
+        module_note = "Elevated module temperatures generally reduce solar panel efficiency."
+    elif module_temperature_c >= 30.0:
+        module_note = "Higher module temperature can reduce solar panel efficiency."
+    else:
+        module_note = (
+            "Cooler module temperatures are generally favorable for panel efficiency, "
+            "whereas higher module temperatures reduce efficiency."
+        )
+
+    factors.append(
+        {
+            "key": "module_temperature",
+            "label": "Estimated Module Temperature",
+            "detail": f"Estimated module temperature: {module_temperature_c:.1f}°C. {module_note}",
+        }
+    )
+
+    if relative_humidity_percent is not None:
+        if relative_humidity_percent >= 75.0:
+            humidity_note = "reflecting humid forecast conditions at the plant site."
+        else:
+            humidity_note = "reflecting the forecast atmospheric moisture conditions for this hour."
+        factors.append(
+            {
+                "key": "humidity",
+                "label": "Relative Humidity",
+                "detail": f"Relative humidity: {relative_humidity_percent:.0f}%, {humidity_note}",
+            }
+        )
+
+    factors.append(
+        {
+            "key": "installed_capacity",
+            "label": "Installed Capacity",
+            "detail": f"Installed capacity: {installed_capacity_kw:,.0f} kW ({installed_capacity_kw / 1000.0:.2f} MW).",
+        }
+    )
+
+    if prediction_exceeds_capacity:
+        cf_detail = (
+            f"Capacity factor: {capacity_pct:.1f}% — {predicted_power_kw:,.2f} kW from a "
+            f"{installed_capacity_kw:,.0f} kW plant (the scaled prediction exceeded the rated limit and was capped at installed capacity)."
+        )
+    else:
+        cf_detail = (
+            f"Capacity factor: {capacity_pct:.1f}% — {predicted_power_kw:,.2f} kW from a "
+            f"{installed_capacity_kw:,.0f} kW plant represents approximately {capacity_pct:.1f}% of installed capacity."
+        )
+    factors.append({"key": "capacity_factor", "label": "Capacity Factor", "detail": cf_detail})
+
+    if irradiation_kw_m2 <= config["daytime_irradiation"]:
+        weather_summary = (
+            f"With minimal or zero solar irradiation ({irradiation_kw_m2:.3f} kW/m²) at this hour, "
+            "very little or no solar generation is expected."
+        )
+    else:
+        weather_summary = (
+            f"The available solar irradiation ({irradiation_kw_m2:.3f} kW/m²) supports generation, "
+            f"while module temperature ({module_temperature_c:.1f}°C) may affect panel efficiency."
+        )
+
+    cap_summary = (
+        f" The scaled output exceeded the plant's rated limit and was capped at {installed_capacity_kw:,.0f} kW."
+        if prediction_exceeds_capacity
+        else ""
+    )
+
+    summary = (
+        f"The model predicts approximately {predicted_mw:.2f} MW ({predicted_power_kw:,.2f} kW) "
+        f"based on the forecast weather conditions and patterns learned by the SVR model. "
+        f"{weather_summary} The prediction represents approximately {capacity_pct:.1f}% of the plant's installed capacity.{cap_summary}"
+    )
+
+    return {
+        "title": "Why This Prediction?",
+        "summary": summary,
+        "factors": factors,
+    }
+
+
+def _compute_future_prediction(
+    plant_id: str,
+    target_date: date,
+    target_hour: int,
+    db: Session,
+) -> dict:
+    """Compute a read-only future solar power preview for a target local date & hour."""
+    plant_info = _load_plant_for_prediction(plant_id, db)
+    plant_name = plant_info["plant_name"]
+    latitude = plant_info["latitude"]
+    longitude = plant_info["longitude"]
+    capacity_kw = plant_info["capacity_kw"]
+
+    # Reject dates strictly before yesterday UTC immediately without calling Open-Meteo.
+    if target_date < datetime.now(timezone.utc).date() - timedelta(days=1):
+        raise HTTPException(
+            status_code=422,
+            detail="Target date and hour must be in the future (plant local time).",
+        )
+
+    try:
+        weather = fetch_hourly_weather(latitude, longitude, target_date, target_hour)
+    except WeatherServiceError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.message)
+
+    tz_name = weather.get("timezone")
+    if not isinstance(tz_name, str) or not tz_name.strip():
+        raise HTTPException(
+            status_code=502,
+            detail="Weather service did not return the plant's local timezone.",
+        )
+
+    try:
+        plant_tz = ZoneInfo(tz_name)
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="Weather service returned an invalid timezone.",
+        )
+
+    target_local = datetime(
+        target_date.year,
+        target_date.month,
+        target_date.day,
+        target_hour,
+        0,
+        tzinfo=plant_tz,
+    )
+    now_local = datetime.now(plant_tz)
+    if target_local <= now_local:
+        raise HTTPException(
+            status_code=422,
+            detail="Target date and hour must be in the future (plant local time).",
+        )
+
+    ambient = weather["ambient_temperature_c"]
+    irradiation = weather["irradiation_kw_m2"]
+    radiation = weather["shortwave_radiation_w_m2"]
+    humidity = weather["relative_humidity_percent"]
+
+    if ambient is None or irradiation is None or radiation is None:
+        raise HTTPException(
+            status_code=502,
+            detail="Weather data is missing temperature or radiation for the requested hour.",
+        )
+
+    pred = _run_scaled_prediction(
+        plant_id=plant_id,
+        capacity_kw=capacity_kw,
+        ambient=ambient,
+        irradiation=irradiation,
+        hour_decimal=float(target_hour),
+    )
+
+    warnings: list[str] = []
+    if pred["prediction_exceeds_capacity"]:
+        warnings.append(
+            f"Predicted generation ({round(pred['scaled_prediction'], 2)} kW) exceeded "
+            f"installed capacity ({round(capacity_kw, 2)} kW) and was capped at the rated limit."
+        )
+    if not pred["is_mapped_plant"]:
+        warnings.append(
+            f"{plant_name} uses a baseline model approximation scaled from training "
+            f"plant {pred['training_plant_id']} to its installed capacity."
+        )
+
+    target_utc = target_local.astimezone(timezone.utc)
+    predicted_kw = round(pred["limited_prediction"], 2)
+    installed_kw = round(capacity_kw, 2)
+    rounded_cf = round(pred["capacity_factor"], 4)
+    rounded_module_temp = round(pred["module_temperature"], 2)
+
+    explanation = _build_future_prediction_explanation(
+        predicted_power_kw=predicted_kw,
+        installed_capacity_kw=installed_kw,
+        capacity_factor=rounded_cf,
+        irradiation_kw_m2=irradiation,
+        ambient_temperature_c=ambient,
+        module_temperature_c=rounded_module_temp,
+        relative_humidity_percent=humidity,
+        prediction_exceeds_capacity=pred["prediction_exceeds_capacity"],
+    )
+
+    return {
+        "plant_id": plant_id,
+        "plant_name": plant_name,
+        "installed_capacity_kw": installed_kw,
+        "predicted_power_kw": predicted_kw,
+        "capacity_factor": rounded_cf,
+        "model_version": MODEL_VERSION,
+        "scaling_note": (
+            "Raw model output was converted to a capacity factor using the "
+            "training plant's reference output and scaled to this plant's "
+            "installed capacity. This is an approximation."
+        ),
+        "forecast_timestamp_local": target_local.isoformat(),
+        "target_date": target_date.isoformat(),
+        "target_hour": target_hour,
+        "plant_timezone": tz_name,
+        "forecast_timestamp_utc": target_utc.isoformat().replace("+00:00", "Z"),
+        "ambient_temperature_c": ambient,
+        "relative_humidity_percent": humidity,
+        "irradiation_kw_m2": irradiation,
+        "shortwave_radiation_w_m2": radiation,
+        "module_temperature_c": rounded_module_temp,
+        "warnings": warnings,
+        "prediction_exceeds_capacity": pred["prediction_exceeds_capacity"],
+        "explanation": explanation,
+        "preview_only": True,
+    }
 
 
 @app.get("/plants/{plant_id}/predict/automatic")
@@ -449,6 +760,18 @@ def automatic_prediction(
     """Read-only preview. Does NOT save anything."""
     result, _local_time = _compute_automatic_prediction(plant_id, db)
     return result
+
+
+@app.get("/plants/{plant_id}/predict/future")
+def future_prediction(
+    plant_id: str,
+    target_date: date = Query(..., alias="date", description="Target local date (YYYY-MM-DD)"),
+    target_hour: int = Query(..., alias="hour", ge=0, le=23, description="Target local hour (0-23)"),
+    db: Session = Depends(get_db),
+    _: str = Depends(authenticate_user),
+):
+    """Read-only future solar power preview for a plant, date, and hour. Does NOT save anything."""
+    return _compute_future_prediction(plant_id, target_date, target_hour, db)
 
 
 @app.post("/plants/{plant_id}/predict/automatic", status_code=201)

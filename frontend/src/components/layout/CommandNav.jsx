@@ -15,7 +15,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
-import { getSystemHealth } from '../../api/systemApi';
+import { getSystemHealth, subscribeSystemHealth } from '../../api/systemApi';
 import { useSettings } from '../../context/SettingsContext';
 import { useAsyncData } from '../../hooks/useAsyncData';
 import { StatusIndicator } from '../data-display/StatusIndicator';
@@ -46,7 +46,21 @@ export function CommandNav() {
     loading: healthLoading,
     error: healthError,
     refetch: refetchHealth,
+    setData: setHealthData,
+    setError: setHealthError,
   } = useAsyncData((signal, opts) => getSystemHealth(signal, opts), [settings.apiBaseUrl]);
+
+  useEffect(() => {
+    return subscribeSystemHealth(({ data, error }) => {
+      if (data) {
+        setHealthData(data);
+        setHealthError(null);
+      } else if (error) {
+        setHealthData(null);
+        setHealthError(error);
+      }
+    });
+  }, [setHealthData, setHealthError]);
 
   useEffect(() => {
     const updateClock = () => {

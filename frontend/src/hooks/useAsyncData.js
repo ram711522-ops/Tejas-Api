@@ -48,5 +48,5 @@ export function useAsyncData(fetcher, deps = [], { immediate = true } = {}) {
 
   const refetch = useCallback(() => execute(true), [execute]);
 
-  return { data, loading, error, refetch, setData };
+  return { data, loading, error, refetch, setData, setError };
 }

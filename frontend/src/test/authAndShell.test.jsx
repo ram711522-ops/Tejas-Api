@@ -1,5 +1,8 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { clearApiCache } from '../api/cache';
 import { apiClient, DEFAULT_API_BASE_URL } from '../api/client';
 import * as alertsApi from '../api/alertsApi';
 import * as forecastsApi from '../api/forecastsApi';
@@ -10,6 +13,8 @@ import { App } from '../app/App';
 import { DataTable } from '../components/data-display/DataTable';
 import { StatCard } from '../components/data-display/StatCard';
 import { ConfirmDialog } from '../components/feedback/ConfirmDialog';
+import { CommandNav } from '../components/layout/CommandNav';
+import { SettingsProvider } from '../context/SettingsContext';
 import {
   FIXTURE_ALERTS,
   FIXTURE_FORECASTS,
@@ -117,5 +122,54 @@ describe('Reusable UI primitives', () => {
     expect(screen.getByText('TEJAS001')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('displays LINK OK in CommandNav under StrictMode without duplicate /health calls, and shows API OFFLINE on real errors', async () => {
+    clearApiCache();
+    let resolveHealth;
+    const getSpy = vi.spyOn(apiClient, 'get').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveHealth = resolve;
+        })
+    );
+
+    const view = render(
+      <StrictMode>
+        <SettingsProvider>
+          <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+            <CommandNav />
+          </MemoryRouter>
+        </SettingsProvider>
+      </StrictMode>
+    );
+
+    expect(screen.getAllByText('LINKING').length).toBeGreaterThanOrEqual(1);
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(1));
+
+    resolveHealth({ data: FIXTURE_HEALTH });
+    expect(await screen.findByText('LINK OK')).toBeInTheDocument();
+    expect(getSpy).toHaveBeenCalledTimes(1);
+    view.unmount();
+
+    // Genuine /health failure displays API OFFLINE, then recovers to LINK OK on force refresh
+    clearApiCache();
+    getSpy
+      .mockRejectedValueOnce(new Error('Network Error'))
+      .mockResolvedValueOnce({ data: FIXTURE_HEALTH });
+
+    render(
+      <SettingsProvider>
+        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <CommandNav />
+        </MemoryRouter>
+      </SettingsProvider>
+    );
+
+    expect(await screen.findByText('API OFFLINE')).toBeInTheDocument();
+    await systemApi.getSystemHealth(undefined, { force: true });
+    expect(await screen.findByText('LINK OK')).toBeInTheDocument();
+
+    vi.restoreAllMocks();
   });
 });

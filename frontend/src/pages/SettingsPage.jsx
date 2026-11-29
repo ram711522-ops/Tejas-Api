@@ -96,12 +96,12 @@ export function SettingsPage() {
     setSavedTag(label);
   };
 
-  const runDiagnostics = useCallback(async () => {
+  const runDiagnostics = useCallback(async (force = false) => {
     setDiagLoading(true);
     setDiagError(null);
     try {
       const [h, r] = await Promise.all([
-        getSystemHealth(undefined, { force: true }),
+        getSystemHealth(undefined, { force }),
         getApiRoot().catch(() => null),
       ]);
       setHealth(h);
@@ -116,7 +116,7 @@ export function SettingsPage() {
   }, []);
 
   useEffect(() => {
-    runDiagnostics();
+    runDiagnostics(false);
   }, [runDiagnostics, settings.apiBaseUrl]);
 
   const handleSaveApiUrl = (e) => {
@@ -210,7 +210,7 @@ export function SettingsPage() {
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={runDiagnostics}
+              onClick={() => runDiagnostics(true)}
               disabled={diagLoading}
             >
               <RefreshCw size={14} className={diagLoading ? 'spin' : ''} />
@@ -271,7 +271,11 @@ export function SettingsPage() {
                   <span>Probing {settings.apiBaseUrl}/health ...</span>
                 </div>
               ) : diagError ? (
-                <ErrorState title="Backend unreachable" error={diagError} onRetry={runDiagnostics} />
+                <ErrorState
+                  title="Backend unreachable"
+                  error={diagError}
+                  onRetry={() => runDiagnostics(true)}
+                />
               ) : health ? (
                 <>
                   <div className={styles.diagGrid}>

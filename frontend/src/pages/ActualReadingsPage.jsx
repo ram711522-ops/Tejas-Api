@@ -734,7 +734,7 @@ export function ActualReadingsPage() {
         ) : (
           <p className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
             Select a plant and click <strong>Compare Latest Pair</strong> to evaluate the latest
-            reading against saved SVR forecasts.
+            reading against saved ML forecasts.
           </p>
         )}
       </section>

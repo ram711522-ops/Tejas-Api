@@ -33,22 +33,23 @@ import { ErrorState } from '../components/feedback/ErrorState';
 import { LoadingState } from '../components/feedback/LoadingState';
 import { PlantFormModal } from '../components/forms/PlantFormModal';
 import { PageHeader } from '../components/layout/PageHeader';
+import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import { usePlantDetails } from '../hooks/usePlantDetails';
-import { buildFleetGenerationSeries, derivePlantStatus } from '../utils/dashboardSelectors';
+import {
+  buildFleetGenerationSeries,
+  derivePlantStatus,
+  PLANT_STATUS,
+  PLANT_STATUS_TONE,
+} from '../utils/dashboardSelectors';
 import { formatTimestamp } from '../utils/date';
+import { formatModelDisplayLabel, sanitizePredictionText } from '../utils/modelDisplay';
 import styles from './PlantDetailsPage.module.css';
-
-const STATUS_TONE = {
-  Producing: 'success',
-  Idle: 'neutral',
-  Warning: 'warning',
-  Offline: 'danger',
-};
 
 export function PlantDetailsPage() {
   const { plantId } = useParams();
   const navigate = useNavigate();
+  const { settings } = useSettings();
   const { addToast } = useToast();
 
   const {
@@ -82,13 +83,30 @@ export function PlantDetailsPage() {
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [updatingAlertId, setUpdatingAlertId] = useState(null);
 
-  const latestReading = readings[0] || null;
+  const latestReading = useMemo(() => {
+    let latest = null;
+    for (const r of readings) {
+      if (!latest || new Date(r.timestamp) > new Date(latest.timestamp)) {
+        latest = r;
+      }
+    }
+    return latest;
+  }, [readings]);
   const latestForecast = forecasts[0] || null;
 
   const derivedStatus = useMemo(() => {
-    if (!plant) return { status: 'Offline', reason: '', currentPowerKw: null };
-    return derivePlantStatus(plant, latestReading, alerts);
-  }, [plant, latestReading, alerts]);
+    if (!plant) {
+      return {
+        status: PLANT_STATUS.AWAITING_DATA,
+        reason: '',
+        currentPowerKw: null,
+        latestReadingTimestamp: null,
+      };
+    }
+    return derivePlantStatus(plant, latestReading, alerts, {
+      freshnessThresholdHours: settings.readingFreshnessHours,
+    });
+  }, [plant, latestReading, alerts, settings.readingFreshnessHours]);
 
   const series = useMemo(
     () => buildFleetGenerationSeries(forecasts, readings, chartWindow),
@@ -101,7 +119,7 @@ export function PlantDetailsPage() {
       addToast({
         tone: 'info',
         title: 'Prediction Preview Ready',
-        message: 'Automatic SVR prediction computed from live Open-Meteo weather (not saved).',
+        message: 'Automatic ML prediction computed from live Open-Meteo weather (not saved).',
       });
     } catch (err) {
       addToast({
@@ -276,7 +294,11 @@ export function PlantDetailsPage() {
       render: (r) => Number(r.predicted_power_kw).toLocaleString(undefined, { maximumFractionDigits: 2 }),
     },
     { key: 'source', label: 'Source', mono: true },
-    { key: 'model_version', label: 'Model Version', mono: true },
+    {
+      key: 'model_version',
+      label: 'Prediction Engine',
+      render: (r) => formatModelDisplayLabel(r.model_version),
+    },
     {
       key: 'created_at',
       label: 'Created',
@@ -333,7 +355,7 @@ export function PlantDetailsPage() {
         actions={
           <div className={styles.headerActions}>
             <StatusIndicator
-              tone={STATUS_TONE[derivedStatus.status] || 'neutral'}
+              tone={PLANT_STATUS_TONE[derivedStatus.status] || 'neutral'}
               label={derivedStatus.status}
               title={derivedStatus.reason}
             />
@@ -413,7 +435,7 @@ export function PlantDetailsPage() {
           trend={latestReading ? latestReading.source : undefined}
           subtext={
             latestReading
-              ? formatTimestamp(latestReading.timestamp)
+              ? `${formatTimestamp(latestReading.timestamp)}${derivedStatus.isStale ? ' (Stale)' : ''}`
               : 'No actual readings logged yet'
           }
           icon={Activity}
@@ -529,7 +551,7 @@ export function PlantDetailsPage() {
         <section className={`surface-card ${styles.card}`}>
           <div className={styles.cardHeader}>
             <div>
-              <h2 className={styles.cardTitle}>Automatic SVR Prediction</h2>
+              <h2 className={styles.cardTitle}>Automatic ML Prediction</h2>
               <p className={styles.cardSubtitle}>
                 Computes scaled output using live weather &amp; estimated module temperature
               </p>
@@ -592,7 +614,7 @@ export function PlantDetailsPage() {
               </div>
 
               <p style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                {autoPrediction.scaling_note}
+                {sanitizePredictionText(autoPrediction.scaling_note)}
               </p>
 
               <button

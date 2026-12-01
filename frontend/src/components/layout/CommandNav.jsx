@@ -14,7 +14,6 @@ import {
   Settings,
   Sun,
   X,
-  Zap,
 } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { getSystemHealth, subscribeSystemHealth } from '../../api/systemApi';
@@ -28,19 +27,18 @@ const NAV_ITEMS = [
   { code: '01', to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
   { code: '02', to: '/plants', label: 'Solar Plants', icon: Cpu },
   { code: '03', to: '/historical', label: 'Historical Generation', icon: CalendarDays },
-  { code: '04', to: '/future-prediction', label: 'Future Prediction', icon: CalendarClock },
-  { code: '05', to: '/forecasts', label: 'Forecasts', icon: Zap },
-  { code: '06', to: '/readings', label: 'Actual Readings', icon: Activity },
-  { code: '07', to: '/alerts', label: 'Comparison & Alerts', icon: AlertTriangle },
-  { code: '08', to: '/analytics', label: 'Analytics', icon: BarChart3 },
-  { code: '09', to: '/settings', label: 'Settings', icon: Settings },
+  { code: '04', to: '/forecasts', label: 'Future Prediction & Forecasts', icon: CalendarClock },
+  { code: '05', to: '/readings', label: 'Actual Readings', icon: Activity },
+  { code: '06', to: '/alerts', label: 'Comparison & Alerts', icon: AlertTriangle },
+  { code: '07', to: '/analytics', label: 'Analytics', icon: BarChart3 },
+  { code: '08', to: '/settings', label: 'Settings', icon: Settings },
 ];
 
 const MOBILE_PRIMARY = NAV_ITEMS.filter((i) =>
-  ['/', '/plants', '/historical', '/future-prediction'].includes(i.to)
+  ['/', '/plants', '/historical', '/forecasts'].includes(i.to)
 );
 const MOBILE_SECONDARY = NAV_ITEMS.filter((i) =>
-  ['/forecasts', '/readings', '/alerts', '/analytics', '/settings'].includes(i.to)
+  ['/readings', '/alerts', '/analytics', '/settings'].includes(i.to)
 );
 
 export function CommandNav() {
@@ -117,7 +115,7 @@ export function CommandNav() {
     return {
       tone: 'success',
       label: 'LINK OK',
-      title: `FastAPI + MySQL + SVR (${health.model_features} features)`,
+      title: `FastAPI + MySQL + AI Prediction Engine (${health.model_features} features)`,
     };
   };
 

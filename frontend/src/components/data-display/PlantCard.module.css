@@ -133,6 +133,13 @@
   margin-left: 3px;
 }
 
+.metricSubtext {
+  margin-top: 4px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
 .utilBlock {
   display: flex;
   flex-direction: column;

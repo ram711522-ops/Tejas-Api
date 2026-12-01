@@ -31,6 +31,7 @@ import { AlertFormModal } from '../components/forms/AlertFormModal';
 import { PageHeader } from '../components/layout/PageHeader';
 import { useToast } from '../context/ToastContext';
 import { formatRelativeTime, formatTimestamp } from '../utils/date';
+import { formatModelDisplayLabel } from '../utils/modelDisplay';
 import styles from './AlertsPage.module.css';
 
 // Backend AlertSeverity only defines: "low" | "medium" | "high"
@@ -812,7 +813,9 @@ export function AlertsPage() {
                         {linkedForecast ? (
                           <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
                             {formatTimestamp(linkedForecast.forecast_timestamp)}
-                            {linkedForecast.model_version ? ` · ${linkedForecast.model_version}` : ''}
+                            {linkedForecast.model_version
+                              ? ` · ${formatModelDisplayLabel(linkedForecast.model_version)}`
+                              : ''}
                           </div>
                         ) : null}
                       </div>

@@ -1,5 +1,6 @@
 import { ArrowRight, Compass, Radio, ShieldCheck, Sun, Zap } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { PLANT_STATUS } from '../../utils/dashboardSelectors';
 import styles from './SolarObservatoryHero.module.css';
 
 export function SolarObservatoryHero({
@@ -33,10 +34,10 @@ export function SolarObservatoryHero({
   const actualArc = (capPct / 100) * circumference;
   const predArc = (predPct / 100) * circumference;
 
-  const producingCount =
-    summary?.plantCards?.filter((p) => p.status === 'Producing').length ?? 0;
-  const warningCount =
-    summary?.plantCards?.filter((p) => p.status === 'Warning').length ?? 0;
+  const dataAvailableCount =
+    summary?.plantCards?.filter((p) => p.status === PLANT_STATUS.DATA_AVAILABLE).length ?? 0;
+  const staleCount =
+    summary?.plantCards?.filter((p) => p.status === PLANT_STATUS.STALE_DATA).length ?? 0;
 
   return (
     <section className={styles.stage} aria-label="Solar Observatory Stage">
@@ -188,8 +189,9 @@ export function SolarObservatoryHero({
                 <span className={styles.heroUnit}>kW</span>
               </div>
               <p className={styles.heroCaption}>
-                Instantaneous fleet AC output across <strong>{plantsCount}</strong> monitored solar
-                arrays ({producingCount} active{warningCount > 0 ? `, ${warningCount} flagged` : ''}).
+                Latest recorded output across <strong>{plantsCount}</strong> registered solar arrays
+                ({dataAvailableCount} with recent data
+                {staleCount > 0 ? `, ${staleCount} stale` : ''}).
               </p>
             </div>
 
@@ -208,7 +210,7 @@ export function SolarObservatoryHero({
               <div className={styles.miniMetric}>
                 <Zap size={13} style={{ color: 'var(--color-predicted)' }} />
                 <span>
-                  SVR TARGET{' '}
+                  ML TARGET{' '}
                   <strong className="mono">
                     {predictedKw !== null && predictedKw !== undefined
                       ? `${predictedKw.toLocaleString()} kW`
@@ -277,7 +279,7 @@ export function SolarObservatoryHero({
 
           <div className={styles.spineFooter}>
             <Link to="/forecasts" className={styles.spineLink}>
-              <span>SVR Solar Simulator</span>
+              <span>Future Prediction &amp; Forecasts</span>
               <ArrowRight size={13} />
             </Link>
             <Link to="/analytics" className={styles.spineLink}>

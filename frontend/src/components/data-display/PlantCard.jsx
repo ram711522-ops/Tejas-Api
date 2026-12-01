@@ -1,26 +1,22 @@
 import { ArrowRight, Compass, MapPin, Pencil, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { PLANT_STATUS, PLANT_STATUS_TONE } from '../../utils/dashboardSelectors';
+import { formatTimestamp } from '../../utils/date';
 import { SolarOrientationDial } from './SolarOrientationDial';
 import { StatusIndicator } from './StatusIndicator';
 import styles from './PlantCard.module.css';
 
-const STATUS_TONE = {
-  Producing: 'success',
-  Idle: 'neutral',
-  Warning: 'warning',
-  Offline: 'danger',
-};
-
 const STRIPE_CLASS = {
-  Producing: styles.stripeProducing,
-  Warning: styles.stripeWarning,
-  Offline: styles.stripeOffline,
+  [PLANT_STATUS.DATA_AVAILABLE]: styles.stripeProducing,
+  [PLANT_STATUS.STALE_DATA]: styles.stripeWarning,
+  [PLANT_STATUS.CONNECTION_OFFLINE]: styles.stripeOffline,
 };
 
 export function PlantCard({
   plant,
   currentPowerKw,
-  status = 'Offline',
+  latestReadingTimestamp = null,
+  status = PLANT_STATUS.AWAITING_DATA,
   statusReason,
   activeAlertCount = 0,
   compact = false,
@@ -61,7 +57,7 @@ export function PlantCard({
         </div>
 
         <StatusIndicator
-          tone={STATUS_TONE[status] || 'neutral'}
+          tone={PLANT_STATUS_TONE[status] || 'neutral'}
           label={status}
           title={statusReason}
         />
@@ -79,6 +75,9 @@ export function PlantCard({
             ) : (
               'No reading'
             )}
+          </div>
+          <div className={`mono ${styles.metricSubtext}`}>
+            {latestReadingTimestamp ? formatTimestamp(latestReadingTimestamp) : 'No readings recorded'}
           </div>
         </div>
 

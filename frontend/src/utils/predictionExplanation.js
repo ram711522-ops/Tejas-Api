@@ -1,3 +1,5 @@
+import { sanitizePredictionText } from './modelDisplay';
+
 /**
  * Builds a factual, engineer-friendly explanation ("Why This Prediction?")
  * strictly from the observed forecast inputs and predicted output, without
@@ -28,8 +30,11 @@ export function buildFuturePredictionExplanation(result) {
   ) {
     return {
       title: result.explanation.title || 'Why This Prediction?',
-      summary: result.explanation.summary,
-      factors: result.explanation.factors,
+      summary: sanitizePredictionText(result.explanation.summary),
+      factors: result.explanation.factors.map((factor) => ({
+        ...factor,
+        detail: sanitizePredictionText(factor.detail),
+      })),
     };
   }
 
@@ -163,7 +168,7 @@ export function buildFuturePredictionExplanation(result) {
 
   const summary = `The model predicts approximately ${predictedMw.toFixed(2)} MW (${formatKw(
     predictedKw
-  )} kW) based on the forecast weather conditions and patterns learned by the SVR model. ${weatherSummary} The prediction represents approximately ${capacityPct.toFixed(
+  )} kW) based on the forecast weather conditions and patterns learned by the ML model. ${weatherSummary} The prediction represents approximately ${capacityPct.toFixed(
     1
   )}% of the plant's installed capacity.${capSummary}`;
 

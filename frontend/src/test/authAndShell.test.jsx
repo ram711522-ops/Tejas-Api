@@ -5,10 +5,12 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { clearApiCache } from '../api/cache';
 import { apiClient, DEFAULT_API_BASE_URL } from '../api/client';
 import * as alertsApi from '../api/alertsApi';
+import * as deviationsApi from '../api/deviationsApi';
 import * as forecastsApi from '../api/forecastsApi';
 import * as plantsApi from '../api/plantsApi';
 import * as readingsApi from '../api/readingsApi';
 import * as systemApi from '../api/systemApi';
+import * as weatherApi from '../api/weatherApi';
 import { App } from '../app/App';
 import { DataTable } from '../components/data-display/DataTable';
 import { StatCard } from '../components/data-display/StatCard';
@@ -17,10 +19,12 @@ import { CommandNav } from '../components/layout/CommandNav';
 import { SettingsProvider } from '../context/SettingsContext';
 import {
   FIXTURE_ALERTS,
+  FIXTURE_COMPARE,
   FIXTURE_FORECASTS,
   FIXTURE_HEALTH,
   FIXTURE_PLANTS,
   FIXTURE_READINGS,
+  FIXTURE_WEATHER_BY_PLANT,
 } from './fixtures/dashboardFixtures';
 
 beforeAll(() => {
@@ -33,16 +37,22 @@ beforeAll(() => {
 
 describe('Direct Dashboard Entry & Observatory Shell (No Login)', () => {
   afterEach(() => {
+    clearApiCache();
     vi.restoreAllMocks();
   });
 
   it('opens Energy Overview directly at /, redirects /signin to /, checks /health, and navigates CommandNav + CommandPalette', async () => {
+    clearApiCache();
     const healthSpy = vi.spyOn(systemApi, 'getSystemHealth').mockResolvedValue(FIXTURE_HEALTH);
     vi.spyOn(systemApi, 'getApiRoot').mockResolvedValue({ version: '1.0.0' });
     vi.spyOn(plantsApi, 'listPlants').mockResolvedValue(FIXTURE_PLANTS);
     vi.spyOn(forecastsApi, 'fetchAllForecastsInRange').mockResolvedValue(FIXTURE_FORECASTS);
+    vi.spyOn(forecastsApi, 'getForecast').mockResolvedValue(FIXTURE_FORECASTS[0]);
     vi.spyOn(readingsApi, 'fetchAllReadingsInRange').mockResolvedValue(FIXTURE_READINGS);
+    vi.spyOn(readingsApi, 'getReading').mockResolvedValue(FIXTURE_READINGS[0]);
     vi.spyOn(alertsApi, 'listAlerts').mockResolvedValue(FIXTURE_ALERTS);
+    vi.spyOn(deviationsApi, 'previewComparison').mockResolvedValue(FIXTURE_COMPARE);
+    vi.spyOn(weatherApi, 'getPlantWeather').mockResolvedValue(FIXTURE_WEATHER_BY_PLANT.TEJAS001);
 
     expect(DEFAULT_API_BASE_URL).toBe('http://localhost:8000');
     expect(apiClient.defaults.headers.common?.Authorization).toBeUndefined();
@@ -69,7 +79,11 @@ describe('Direct Dashboard Entry & Observatory Shell (No Login)', () => {
     // Navigate through every primary CommandNav route
     const routes = [
       { link: /Plants/i, heading: 'Solar Plants', path: '/plants' },
-      { link: /Forecasts/i, heading: 'Solar Forecasts & Predictor', path: '/forecasts' },
+      {
+        link: /Future Prediction & Forecasts/i,
+        heading: 'Future Prediction & Forecasts',
+        path: '/forecasts',
+      },
       { link: /Readings/i, heading: 'Actual SCADA Readings', path: '/readings' },
       { link: /Analytics/i, heading: 'Accuracy & Deviation Analytics', path: '/analytics' },
       { link: /Alerts/i, heading: 'Deviation Alerts & Incidents', path: '/alerts' },

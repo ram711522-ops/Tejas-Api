@@ -112,7 +112,7 @@ export function PowerGenerationChart({
   return (
     <ChartCard
       title="Solar Generation & ML Forecast"
-      subtitle="Aggregated fleet AC power (kW) comparing SCADA/meter readings against SVR predictions"
+      subtitle="Aggregated fleet AC power (kW) comparing SCADA/meter readings against ML Model predictions"
       actions={actions}
       loading={loading}
       error={error}

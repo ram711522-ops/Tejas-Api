@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookmarkCheck,
   CalendarClock,
   Clock,
   CloudSun,
@@ -15,12 +16,15 @@ import {
   Zap,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { createForecast } from '../../api/forecastsApi';
 import { predictFuturePower } from '../../api/predictionsApi';
 import {
   formatForecastDateTime,
   formatHour12Label,
   getLocalYmdDate,
+  toUtcIso,
 } from '../../utils/date';
+import { formatModelDisplayLabel, sanitizePredictionText } from '../../utils/modelDisplay';
 import { buildFuturePredictionExplanation } from '../../utils/predictionExplanation';
 import { StatusIndicator } from '../data-display/StatusIndicator';
 import { EmptyState } from '../feedback/EmptyState';
@@ -32,6 +36,8 @@ const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => ({
   label: formatHour12Label(hour),
 }));
 
+const TZ_REGEX = /(Z|[+-]\d{2}:\d{2})$/i;
+
 function isValidYmd(dateStr) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || '').trim())) return false;
   const [y, m, d] = dateStr.split('-').map(Number);
@@ -41,6 +47,32 @@ function isValidYmd(dateStr) {
     check.getUTCMonth() + 1 === m &&
     check.getUTCDate() === d
   );
+}
+
+function resolveForecastTimestampUtc(result) {
+  if (!result) return '';
+  const raw = String(result.forecast_timestamp_utc || result.forecast_timestamp_local || '').trim();
+  if (raw && TZ_REGEX.test(raw) && !Number.isNaN(new Date(raw).getTime())) {
+    try {
+      return toUtcIso(raw);
+    } catch {
+      return '';
+    }
+  }
+  if (
+    isValidYmd(result.target_date) &&
+    Number.isInteger(Number(result.target_hour)) &&
+    Number(result.target_hour) >= 0 &&
+    Number(result.target_hour) <= 23
+  ) {
+    try {
+      const hourPadded = String(result.target_hour).padStart(2, '0');
+      return toUtcIso(new Date(`${result.target_date}T${hourPadded}:00:00`));
+    } catch {
+      return '';
+    }
+  }
+  return '';
 }
 
 function buildAdvisoryNotices(result) {
@@ -74,7 +106,7 @@ function buildAdvisoryNotices(result) {
       continue;
     }
 
-    notices.push(text);
+    notices.push(sanitizePredictionText(text));
   }
 
   if (result.prediction_exceeds_capacity && !hasClipNotice) {
@@ -99,6 +131,7 @@ export function FuturePredictionPanel({
   plants = [],
   plantsLoading = false,
   initialPlantId = '',
+  onForecastSaved,
 }) {
   const todayYmd = getLocalYmdDate(0);
   const defaultTomorrowYmd = getLocalYmdDate(1);
@@ -111,6 +144,10 @@ export function FuturePredictionPanel({
   const [result, setResult] = useState(null);
   const [validationError, setValidationError] = useState('');
   const [apiError, setApiError] = useState(null);
+
+  const [savingForecast, setSavingForecast] = useState(false);
+  const [savedForecast, setSavedForecast] = useState(null);
+  const [saveError, setSaveError] = useState(null);
 
   const abortRef = useRef(null);
 
@@ -171,6 +208,8 @@ export function FuturePredictionPanel({
     abortRef.current = controller;
 
     setLoading(true);
+    setSavedForecast(null);
+    setSaveError(null);
     try {
       const prediction = await predictFuturePower(
         plantId,
@@ -196,25 +235,64 @@ export function FuturePredictionPanel({
     executePrediction();
   };
 
+  const saveTimestampUtc = useMemo(() => resolveForecastTimestampUtc(result), [result]);
+  const canSaveForecast = Boolean(
+    result &&
+      result.plant_id &&
+      Number.isFinite(Number(result.predicted_power_kw)) &&
+      Number(result.predicted_power_kw) >= 0 &&
+      saveTimestampUtc
+  );
+
+  const handleSaveForecast = async () => {
+    if (!canSaveForecast || savingForecast || savedForecast) return;
+    setSavingForecast(true);
+    setSaveError(null);
+    try {
+      const created = await createForecast({
+        plant_id: result.plant_id,
+        forecast_timestamp: saveTimestampUtc,
+        predicted_power_kw: Number(result.predicted_power_kw),
+        source: 'ml_model',
+        model_version: result.model_version || null,
+      });
+      setSavedForecast(created);
+      await onForecastSaved?.(created, result);
+    } catch (err) {
+      setSaveError(err);
+    } finally {
+      setSavingForecast(false);
+    }
+  };
+
+  const resetPredictionInputsState = () => {
+    setValidationError('');
+    setApiError(null);
+    setResult(null);
+    setSavedForecast(null);
+    setSaveError(null);
+  };
+
   const predictedKw = Number(result?.predicted_power_kw ?? 0);
   const predictedMw = predictedKw / 1000;
   const capacityKw = Number(result?.installed_capacity_kw ?? 0);
   const capacityMw = capacityKw / 1000;
 
   return (
-    <section className={styles.panel} aria-label="Future Date & Time Solar Prediction">
+    <section className={styles.panel} aria-label="Section A: Generate Future Prediction">
       <div className={styles.header}>
         <div>
-          <span className="eyebrow">SOLAR FORECASTING · HORIZON PREDICTOR</span>
-          <h2 className={styles.title}>Future Date &amp; Time Solar Prediction</h2>
+          <span className="eyebrow">SECTION A · GENERATE FUTURE PREDICTION</span>
+          <h2 className={styles.title}>Generate Future Prediction</h2>
           <p className={styles.subtitle}>
-            Select a registered plant, upcoming calendar date, and plant-local hour to forecast
-            expected solar output from Open-Meteo hourly weather.
+            Select a registered solar plant, future date, and local hour to fetch Open-Meteo hourly
+            weather at the plant&apos;s stored coordinates, preview expected output, and save to
+            history.
           </p>
         </div>
         <div className={styles.headerBadge}>
           <CalendarClock size={16} style={{ color: 'var(--color-accent)' }} />
-          <span className="mono">Forecast Weather + SVR</span>
+          <span className="mono">Open-Meteo + AI Prediction Engine</span>
         </div>
       </div>
 
@@ -244,8 +322,7 @@ export function FuturePredictionPanel({
                   disabled={loading || plantsLoading}
                   onChange={(e) => {
                     setPlantId(e.target.value);
-                    setValidationError('');
-                    setApiError(null);
+                    resetPredictionInputsState();
                   }}
                 >
                   {plants.length === 0 ? <option value="">Loading plants...</option> : null}
@@ -270,8 +347,7 @@ export function FuturePredictionPanel({
                   disabled={loading}
                   onChange={(e) => {
                     setTargetDate(e.target.value);
-                    setValidationError('');
-                    setApiError(null);
+                    resetPredictionInputsState();
                   }}
                 />
               </div>
@@ -287,8 +363,7 @@ export function FuturePredictionPanel({
                   disabled={loading}
                   onChange={(e) => {
                     setTargetHour(e.target.value);
-                    setValidationError('');
-                    setApiError(null);
+                    resetPredictionInputsState();
                   }}
                 >
                   {HOUR_OPTIONS.map((opt) => (
@@ -381,8 +456,75 @@ export function FuturePredictionPanel({
                       </span>
                     </div>
                   </div>
-                  <StatusIndicator tone="info" label="Forecast Preview — Not Saved" />
+                  <StatusIndicator
+                    tone={savedForecast ? 'success' : 'info'}
+                    label={
+                      savedForecast
+                        ? `Saved Forecast #${savedForecast.id}`
+                        : 'Forecast Preview — Not Saved'
+                    }
+                  />
                 </div>
+
+                {canSaveForecast ? (
+                  <div
+                    className={`${styles.saveBar} ${savedForecast ? styles.saveBarConfirmed : ''}`}
+                    aria-live="polite"
+                  >
+                    <div className={styles.saveBarText}>
+                      {savedForecast ? (
+                        <>
+                          <BookmarkCheck
+                            size={15}
+                            style={{ color: 'var(--color-success)', flexShrink: 0 }}
+                          />
+                          <span>
+                            <strong>Saved to Forecast History</strong> as record #{savedForecast.id}{' '}
+                            (
+                            {Number(savedForecast.predicted_power_kw).toLocaleString(undefined, {
+                              maximumFractionDigits: 2,
+                            })}{' '}
+                            kW).
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Info
+                            size={14}
+                            style={{ color: 'var(--color-predicted)', flexShrink: 0 }}
+                          />
+                          <span>
+                            Preview calculation complete. Click <strong>Save Forecast</strong> to
+                            store this prediction in Saved Forecast History.
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    {!savedForecast ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={handleSaveForecast}
+                        disabled={savingForecast}
+                      >
+                        {savingForecast ? (
+                          <Loader2 size={14} className="spin" />
+                        ) : (
+                          <BookmarkCheck size={14} />
+                        )}
+                        <span>{savingForecast ? 'Saving Forecast...' : 'Save Forecast'}</span>
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {saveError ? (
+                  <ErrorState
+                    title="Could not save prediction to forecast history"
+                    error={saveError}
+                    onRetry={handleSaveForecast}
+                  />
+                ) : null}
 
                 {/* Weather Information */}
                 <div>
@@ -465,9 +607,9 @@ export function FuturePredictionPanel({
                       </span>
                     </div>
                     <div className={styles.detailPill}>
-                      <span className={styles.detailLabel}>Model Version</span>
+                      <span className={styles.detailLabel}>Prediction Engine</span>
                       <span className={styles.detailValue}>
-                        {result.model_version || 'SVR Pipeline'}
+                        {formatModelDisplayLabel(result.model_version)}
                       </span>
                     </div>
                   </div>
@@ -513,7 +655,8 @@ export function FuturePredictionPanel({
 
                 {result.scaling_note ? (
                   <p className={styles.scalingNote}>
-                    {result.scaling_note} (UTC forecast: {result.forecast_timestamp_utc})
+                    {sanitizePredictionText(result.scaling_note)} (UTC forecast:{' '}
+                    {result.forecast_timestamp_utc})
                   </p>
                 ) : null}
               </div>

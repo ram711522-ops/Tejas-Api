@@ -9,10 +9,10 @@ import * as predictionsApi from '../api/predictionsApi';
 import * as readingsApi from '../api/readingsApi';
 import * as systemApi from '../api/systemApi';
 import * as weatherApi from '../api/weatherApi';
+import { AppRoutes } from '../app/routes';
 import { CommandNav } from '../components/layout/CommandNav';
 import { SettingsProvider } from '../context/SettingsContext';
 import { ToastProvider } from '../context/ToastContext';
-import { FuturePredictionPage } from '../pages/FuturePredictionPage';
 import { HistoricalGenerationPage } from '../pages/HistoricalGenerationPage';
 import { OverviewDashboardPage } from '../pages/OverviewDashboardPage';
 import { getLocalYmdDate } from '../utils/date';
@@ -66,7 +66,7 @@ describe('TEJAS UI/UX Reorganisation — Navigation, Overview, Historical, Futur
     vi.stubGlobal('sessionStorage', createMemoryStorage());
   });
 
-  it('renders all 9 main navigation items directly in the primary navigation bar', async () => {
+  it('renders all 8 main navigation items with merged Future Prediction & Forecasts', async () => {
     vi.spyOn(systemApi, 'getSystemHealth').mockResolvedValue(FIXTURE_HEALTH);
     vi.spyOn(plantsApi, 'listPlants').mockResolvedValue(FIXTURE_PLANTS);
 
@@ -83,13 +83,14 @@ describe('TEJAS UI/UX Reorganisation — Navigation, Overview, Historical, Futur
       ['Overview', '/'],
       ['Solar Plants', '/plants'],
       ['Historical Generation', '/historical'],
-      ['Future Prediction', '/future-prediction'],
-      ['Forecasts', '/forecasts'],
+      ['Future Prediction & Forecasts', '/forecasts'],
       ['Actual Readings', '/readings'],
       ['Comparison & Alerts', '/alerts'],
       ['Analytics', '/analytics'],
       ['Settings', '/settings'],
     ];
+
+    expect(within(nav).getAllByRole('link')).toHaveLength(8);
 
     for (const [label, href] of expectedLinks) {
       const link = within(nav).getByRole('link', { name: new RegExp(label, 'i') });
@@ -97,7 +98,7 @@ describe('TEJAS UI/UX Reorganisation — Navigation, Overview, Historical, Futur
     }
   });
 
-  it('renders Overview welcome banner, plant selector, 5 KPIs, 6 feature cards, and Explore TEJAS sequence', async () => {
+  it('renders Overview welcome banner, plant selector, 5 KPIs, 5 merged feature cards, and Explore TEJAS sequence', async () => {
     vi.spyOn(systemApi, 'getSystemHealth').mockResolvedValue(FIXTURE_HEALTH);
     vi.spyOn(plantsApi, 'listPlants').mockResolvedValue(FIXTURE_PLANTS);
     vi.spyOn(forecastsApi, 'fetchAllForecastsInRange').mockResolvedValue(FIXTURE_FORECASTS);
@@ -125,11 +126,15 @@ describe('TEJAS UI/UX Reorganisation — Navigation, Overview, Historical, Futur
       )
     ).toBeInTheDocument();
 
-    // Plant selector in Welcome section
+    // Plant selector in Welcome section + updated quick link to /forecasts
     const plantSelector = screen.getByLabelText('Select solar plant');
     expect(plantSelector).toHaveValue('TEJAS001');
     fireEvent.change(plantSelector, { target: { value: 'TEJAS002' } });
     expect(plantSelector).toHaveValue('TEJAS002');
+    expect(screen.getByRole('link', { name: /Predict Future Power/i })).toHaveAttribute(
+      'href',
+      '/forecasts?plant_id=TEJAS002'
+    );
 
     // KPI cards including Total Registered Plants
     expect(screen.getByText('Total Registered Plants')).toBeInTheDocument();
@@ -138,12 +143,14 @@ describe('TEJAS UI/UX Reorganisation — Navigation, Overview, Historical, Futur
     expect(screen.getByText('Predicted Generation')).toBeInTheDocument();
     expect(screen.getByText('Performance / Deviation')).toBeInTheDocument();
 
-    // 6 Feature Cards
+    // 5 Merged Feature Cards
     const featuresSection = screen.getByLabelText('Core TEJAS Capabilities');
+    expect(within(featuresSection).getAllByRole('link')).toHaveLength(5);
     expect(within(featuresSection).getByRole('link', { name: /Manage Plants/i })).toHaveAttribute('href', '/plants');
     expect(within(featuresSection).getByRole('link', { name: /Explore Historical Data/i })).toHaveAttribute('href', '/historical');
-    expect(within(featuresSection).getByRole('link', { name: /Generate Prediction/i })).toHaveAttribute('href', '/future-prediction');
-    expect(within(featuresSection).getByRole('link', { name: /View Forecasts/i })).toHaveAttribute('href', '/forecasts');
+    expect(
+      within(featuresSection).getByRole('link', { name: /Predict & Manage Forecasts/i })
+    ).toHaveAttribute('href', '/forecasts');
     expect(within(featuresSection).getByRole('link', { name: /Compare Performance/i })).toHaveAttribute('href', '/readings');
     expect(within(featuresSection).getByRole('link', { name: /View Alerts/i })).toHaveAttribute('href', '/alerts');
 
@@ -151,9 +158,13 @@ describe('TEJAS UI/UX Reorganisation — Navigation, Overview, Historical, Futur
     const explore = screen.getByLabelText('Explore TEJAS');
     expect(within(explore).getByText('Register or select a solar plant.')).toBeInTheDocument();
     expect(within(explore).getByText('Explore historical generation.')).toBeInTheDocument();
-    expect(within(explore).getByText('Generate a future power prediction.')).toBeInTheDocument();
+    const step3Link = within(explore)
+      .getByText('Generate a future power prediction and save forecasts.')
+      .closest('a');
+    expect(step3Link).toHaveAttribute('href', '/forecasts');
     expect(within(explore).getByText('Compare predicted and actual generation.')).toBeInTheDocument();
     expect(within(explore).getByText('Review operational alerts.')).toBeInTheDocument();
+    expect(screen.queryByText(/\bSVR\b|Support Vector/i)).not.toBeInTheDocument();
   });
 
   it('retrieves historical readings for a selected plant and date and highlights the maximum generation hour', async () => {
@@ -218,9 +229,11 @@ describe('TEJAS UI/UX Reorganisation — Navigation, Overview, Historical, Futur
     expect(within(peakRow).getAllByText(/7,450\s*kW/).length).toBeGreaterThanOrEqual(1);
   });
 
-  it('renders dedicated FuturePredictionPage with preview-only workflow and Why This Prediction explanation', async () => {
+  it('redirects /future-prediction?plant_id=TEJAS002 to unified /forecasts page with Section A and Section B', async () => {
     const tomorrow = getLocalYmdDate(1);
+    vi.spyOn(systemApi, 'getSystemHealth').mockResolvedValue(FIXTURE_HEALTH);
     vi.spyOn(plantsApi, 'listPlants').mockResolvedValue(FIXTURE_PLANTS);
+    vi.spyOn(forecastsApi, 'fetchAllForecastsInRange').mockResolvedValue(FIXTURE_FORECASTS);
     const futureSpy = vi.spyOn(predictionsApi, 'predictFuturePower').mockResolvedValue({
       plant_id: 'TEJAS002',
       plant_name: 'Kurnool East Array',
@@ -251,21 +264,25 @@ describe('TEJAS UI/UX Reorganisation — Navigation, Overview, Historical, Futur
             initialEntries={['/future-prediction?plant_id=TEJAS002']}
             future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
           >
-            <Routes>
-              <Route path="/future-prediction" element={<FuturePredictionPage />} />
-            </Routes>
+            <AppRoutes />
           </MemoryRouter>
         </ToastProvider>
       </SettingsProvider>
     );
 
+    expect(
+      await screen.findByRole('heading', { name: 'Future Prediction & Forecasts' }, { timeout: 8000 })
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Generate Future Prediction' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Saved Forecast History' })).toBeInTheDocument();
+
     const plantSelect = await screen.findByLabelText(/Solar Plant/i);
     expect(plantSelect).toHaveValue('TEJAS002');
-    expect(screen.getByRole('link', { name: /View Saved Forecasts/i })).toHaveAttribute('href', '/forecasts');
 
     fireEvent.click(screen.getByRole('button', { name: /Generate Prediction/i }));
     expect(await screen.findByLabelText('Future prediction result')).toBeInTheDocument();
     expect(futureSpy).toHaveBeenCalledWith('TEJAS002', tomorrow, 13, expect.any(AbortSignal));
     expect(screen.getByRole('heading', { name: 'Why This Prediction?' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Save Forecast/i })).toBeInTheDocument();
   });
 });

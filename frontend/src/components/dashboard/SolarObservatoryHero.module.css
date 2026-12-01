@@ -2,18 +2,19 @@
   position: relative;
   border-top: 1px solid var(--border-subtle);
   border-bottom: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
   background:
-    radial-gradient(650px 320px at 14% 50%, rgba(245, 158, 11, 0.11), transparent 72%),
-    radial-gradient(500px 260px at 82% 20%, rgba(56, 189, 248, 0.08), transparent 70%),
-    linear-gradient(180deg, rgba(10, 14, 21, 0.85), rgba(5, 7, 11, 0.94));
+    radial-gradient(650px 320px at 14% 50%, rgba(245, 158, 11, 0.12), transparent 72%),
+    radial-gradient(500px 260px at 82% 20%, rgba(56, 189, 248, 0.09), transparent 70%),
+    linear-gradient(180deg, var(--bg-surface) 0%, var(--bg-canvas) 100%);
   overflow: hidden;
 }
 
 :global([data-theme='light']) .stage {
   background:
     radial-gradient(650px 320px at 14% 50%, rgba(217, 119, 6, 0.11), transparent 72%),
-    radial-gradient(500px 260px at 82% 20%, rgba(2, 132, 199, 0.07), transparent 70%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(244, 241, 234, 0.92));
+    radial-gradient(500px 260px at 82% 20%, rgba(2, 132, 199, 0.08), transparent 70%),
+    linear-gradient(180deg, var(--bg-surface-elevated) 0%, var(--bg-canvas) 100%);
 }
 
 .ambientFlare {

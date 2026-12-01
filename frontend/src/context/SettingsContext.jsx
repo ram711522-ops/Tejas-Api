@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { DEFAULT_API_BASE_URL, setClientBaseUrl } from '../api/client';
+import { DEFAULT_READING_FRESHNESS_HOURS } from '../utils/dashboardSelectors';
 
 const SETTINGS_STORAGE_KEY = 'tejas.ui.settings';
 
@@ -8,6 +9,7 @@ const DEFAULT_SETTINGS = {
   apiBaseUrl: DEFAULT_API_BASE_URL,
   pollingIntervalMs: 0, // 0 = Off; options: 30000, 60000, 300000
   defaultDateWindow: '7d',
+  readingFreshnessHours: DEFAULT_READING_FRESHNESS_HOURS,
   operatorName: 'Shift Operator',
 };
 

@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
 import { LoadingState } from '../components/feedback/LoadingState';
 import { AppShell } from '../components/layout/AppShell';
 
@@ -14,9 +14,6 @@ const PlantDetailsPage = lazy(() =>
 );
 const HistoricalGenerationPage = lazy(() =>
   import('../pages/HistoricalGenerationPage').then((m) => ({ default: m.HistoricalGenerationPage }))
-);
-const FuturePredictionPage = lazy(() =>
-  import('../pages/FuturePredictionPage').then((m) => ({ default: m.FuturePredictionPage }))
 );
 const ForecastsPage = lazy(() =>
   import('../pages/ForecastsPage').then((m) => ({ default: m.ForecastsPage }))
@@ -33,6 +30,15 @@ const AlertsPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import('../pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
+const SiteSuitabilityPage = lazy(() =>
+  import('../pages/SiteSuitabilityPage').then((m) => ({ default: m.SiteSuitabilityPage }))
+);
+
+function FuturePredictionRedirect() {
+  const [searchParams] = useSearchParams();
+  const qs = searchParams.toString();
+  return <Navigate to={qs ? `/forecasts?${qs}` : '/forecasts'} replace />;
+}
 
 function LazyRoute({ children }) {
   return (
@@ -80,14 +86,7 @@ export function AppRoutes() {
             </LazyRoute>
           }
         />
-        <Route
-          path="future-prediction"
-          element={
-            <LazyRoute>
-              <FuturePredictionPage />
-            </LazyRoute>
-          }
-        />
+        <Route path="future-prediction" element={<FuturePredictionRedirect />} />
         <Route
           path="forecasts"
           element={
@@ -125,6 +124,14 @@ export function AppRoutes() {
           element={
             <LazyRoute>
               <SettingsPage />
+            </LazyRoute>
+          }
+        />
+        <Route
+          path="site-suitability"
+          element={
+            <LazyRoute>
+              <SiteSuitabilityPage />
             </LazyRoute>
           }
         />

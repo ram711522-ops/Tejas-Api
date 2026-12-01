@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as alertsApi from '../api/alertsApi';
@@ -11,6 +11,7 @@ import * as systemApi from '../api/systemApi';
 import * as weatherApi from '../api/weatherApi';
 import { SettingsProvider } from '../context/SettingsContext';
 import { ToastProvider } from '../context/ToastContext';
+import { getLocalYmdDate } from '../utils/date';
 import {
   FIXTURE_ALERTS,
   FIXTURE_COMPARE,
@@ -47,33 +48,49 @@ function renderWithProviders(ui) {
 }
 
 describe('Observatory Real Sector Pages', () => {
-  it('runs SVR Manual Predictor & Auto Predictor on ForecastsPage', async () => {
+  it('generates future solar prediction preview and displays forecast history on ForecastsPage', async () => {
+    const tomorrow = getLocalYmdDate(1);
     vi.spyOn(plantsApi, 'listPlants').mockResolvedValue(FIXTURE_PLANTS);
     vi.spyOn(forecastsApi, 'fetchAllForecastsInRange').mockResolvedValue(FIXTURE_FORECASTS);
-    vi.spyOn(weatherApi, 'getPlantWeather').mockResolvedValue(FIXTURE_WEATHER_BY_PLANT.TEJAS001);
-    const manualSpy = vi.spyOn(predictionsApi, 'predictManual').mockResolvedValue({
-      plant_code: 0,
-      predicted_power_kw: 2642.5,
-      daytime: true,
-    });
-    const autoSpy = vi.spyOn(predictionsApi, 'previewAutomaticPrediction').mockResolvedValue({
-      forecast_saved: false,
+    const futureSpy = vi.spyOn(predictionsApi, 'predictFuturePower').mockResolvedValue({
+      plant_id: 'TEJAS001',
+      plant_name: 'Anantapur Solar Park',
+      installed_capacity_kw: 5000,
       predicted_power_kw: 3120.4,
-      capacity_factor: 0.624,
+      capacity_factor: 0.6241,
+      model_version: 'svr-pipeline-sklearn-1.8.0',
+      scaling_note: 'Scaled to 5 MW plant capacity.',
+      target_date: tomorrow,
+      target_hour: 13,
+      plant_timezone: 'Asia/Kolkata',
+      forecast_timestamp_local: `${tomorrow}T13:00:00+05:30`,
+      forecast_timestamp_utc: `${tomorrow}T07:30:00Z`,
+      ambient_temperature_c: 31.2,
+      relative_humidity_percent: 42,
+      shortwave_radiation_w_m2: 780,
+      irradiation_kw_m2: 0.78,
+      module_temperature_c: 51.9,
+      warnings: [],
       prediction_exceeds_capacity: false,
-      scaling_note: 'Scaled to 5 MW fleet rating',
+      preview_only: true,
     });
 
     renderWithProviders(<ForecastsPage />);
     expect(await screen.findByText(`${FIXTURE_FORECASTS.length} records`)).toBeInTheDocument();
+    const sectionA = screen.getByLabelText('Section A: Generate Future Prediction');
+    expect(
+      await within(sectionA).findByRole('option', { name: /Anantapur Solar Park/i })
+    ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Run SVR Prediction/i }));
-    expect(await screen.findByText(/2,642\.5/)).toBeInTheDocument();
-    expect(manualSpy).toHaveBeenCalledTimes(1);
+    const generateBtn = within(sectionA).getByRole('button', { name: /Generate Prediction/i });
+    expect(generateBtn).toBeEnabled();
+    fireEvent.click(generateBtn);
 
-    fireEvent.click(screen.getByRole('button', { name: /Preview Weather SVR/i }));
-    expect(await screen.findByText(/3,120\.4/)).toBeInTheDocument();
-    expect(autoSpy).toHaveBeenCalledTimes(1);
+    const resultCard = await within(sectionA).findByLabelText('Future prediction result');
+    expect(within(resultCard).getByText('3,120.4')).toBeInTheDocument();
+    expect(resultCard).toHaveTextContent('3,120.4 kW');
+    expect(futureSpy).toHaveBeenCalledWith('TEJAS001', tomorrow, 13, expect.any(AbortSignal));
+    expect(screen.queryByText(/\bSVR\b|Support Vector|sklearn/i)).not.toBeInTheDocument();
 
     vi.restoreAllMocks();
   });

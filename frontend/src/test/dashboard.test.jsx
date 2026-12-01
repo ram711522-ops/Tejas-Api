@@ -24,6 +24,7 @@ import {
   buildActivityEvents,
   deriveDashboardSummary,
   derivePlantStatus,
+  PLANT_STATUS,
 } from '../utils/dashboardSelectors';
 
 // Recharts ResponsiveContainer uses ResizeObserver
@@ -36,16 +37,36 @@ beforeAll(() => {
 });
 
 describe('dashboardSelectors', () => {
-  it('derives Producing, Idle, Warning, and Offline strictly from readings and alerts', () => {
-    const plant = { plant_id: 'P1', installed_capacity_mw: 5 };
+  it('derives AWAITING DATA, DATA AVAILABLE, STALE DATA, and CONNECTION OFFLINE accurately', () => {
+    const plant = { plant_id: 'P1', plant_type: 'grid_tied', installed_capacity_mw: 5 };
+    const nowMs = Date.parse('2026-11-30T12:00:00Z');
+    const recentIso = '2026-11-30T10:00:00Z'; // 2h ago
+    const staleIso = '2026-11-28T06:00:00Z'; // 54h ago
 
-    expect(derivePlantStatus(plant, null, []).status).toBe('Offline');
-    expect(derivePlantStatus(plant, { actual_power_kw: 0 }, []).status).toBe('Idle');
-    expect(derivePlantStatus(plant, { actual_power_kw: 1850 }, []).status).toBe('Producing');
+    expect(derivePlantStatus(plant, null, [], { nowMs }).status).toBe(PLANT_STATUS.AWAITING_DATA);
     expect(
-      derivePlantStatus(plant, { actual_power_kw: 1850 }, [{ status: 'open' }]).status
-    ).toBe('Warning');
-    expect(derivePlantStatus(plant, null, [{ status: 'acknowledged' }]).status).toBe('Warning');
+      derivePlantStatus(plant, { actual_power_kw: 0, timestamp: recentIso }, [], { nowMs }).status
+    ).toBe(PLANT_STATUS.DATA_AVAILABLE);
+    expect(
+      derivePlantStatus(
+        plant,
+        { actual_power_kw: 1850, timestamp: recentIso },
+        [{ status: 'open' }],
+        { nowMs }
+      ).status
+    ).toBe(PLANT_STATUS.DATA_AVAILABLE);
+    expect(
+      derivePlantStatus(plant, { actual_power_kw: 1850, timestamp: staleIso }, [], {
+        nowMs,
+        freshnessThresholdHours: 24,
+      }).status
+    ).toBe(PLANT_STATUS.STALE_DATA);
+    expect(
+      derivePlantStatus(plant, null, [], {
+        nowMs,
+        connectivityCheck: { checked: true, connected: false },
+      }).status
+    ).toBe(PLANT_STATUS.CONNECTION_OFFLINE);
   });
 
   it('computes summary KPIs and chronological activity events', () => {
@@ -153,11 +174,10 @@ describe('OverviewDashboardPage', () => {
     expect(screen.getByText('Recent Alerts')).toBeInTheDocument();
     expect(screen.getByText('Recent System Activity')).toBeInTheDocument();
 
-    // Plant status derivation
-    expect(screen.getByText('Producing')).toBeInTheDocument();
-    expect(screen.getByText('Warning')).toBeInTheDocument();
-    expect(screen.getByText('Idle')).toBeInTheDocument();
-    expect(screen.getByText('Offline')).toBeInTheDocument();
+    // Plant status derivation (DATA AVAILABLE vs AWAITING DATA without inventing Offline)
+    expect(screen.getAllByText('DATA AVAILABLE')).toHaveLength(3);
+    expect(screen.getByText('AWAITING DATA')).toBeInTheDocument();
+    expect(screen.queryByText('Offline')).not.toBeInTheDocument();
 
     // Date range selector interaction
     const btn24h = screen.getByRole('button', { name: '24H' });

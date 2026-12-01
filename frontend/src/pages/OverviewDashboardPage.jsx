@@ -62,21 +62,13 @@ const FEATURE_CARDS = [
     tone: 'info',
   },
   {
-    title: 'Future Power Prediction',
+    title: 'Future Prediction & Forecasts',
     description:
-      'Select a plant, date and hour to retrieve weather forecast data and estimate future electricity generation using the ML model.',
-    action: 'Generate Prediction',
-    to: '/future-prediction',
+      'Select a plant, date and hour to retrieve weather forecast data, estimate future electricity generation with the ML model, and manage saved forecasts.',
+    action: 'Predict & Manage Forecasts',
+    to: '/forecasts',
     icon: CalendarClock,
     tone: 'accent',
-  },
-  {
-    title: 'Forecast Management',
-    description: 'Review and manage saved power forecasts.',
-    action: 'View Forecasts',
-    to: '/forecasts',
-    icon: Zap,
-    tone: 'info',
   },
   {
     title: 'Performance Comparison',
@@ -109,8 +101,8 @@ const EXPLORE_STEPS = [
   },
   {
     step: '03',
-    label: 'Generate a future power prediction.',
-    to: '/future-prediction',
+    label: 'Generate a future power prediction and save forecasts.',
+    to: '/forecasts',
   },
   {
     step: '04',
@@ -181,8 +173,9 @@ export function OverviewDashboardPage() {
       readings: data.readings,
       alerts: data.alerts,
       dateWindow,
+      freshnessThresholdHours: settings.readingFreshnessHours,
     });
-  }, [data, dateWindow]);
+  }, [data, dateWindow, settings.readingFreshnessHours]);
 
   const activityEvents = useMemo(() => {
     if (!data) return [];
@@ -299,6 +292,25 @@ export function OverviewDashboardPage() {
             </li>
           ))}
         </ol>
+      </section>
+
+      <section className={styles.explorePanel} aria-label="Solar Site Suitability Highlight">
+        <div className={styles.exploreHeader}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+            <Compass size={17} style={{ color: 'var(--color-accent)' }} />
+            <div>
+              <h2 className={styles.sectionTitle}>Solar Site Suitability &amp; Recommendations</h2>
+              <p className={styles.sectionSubtitle}>
+                On-demand district screening combining 20-year irradiance, modelled PV yield,
+                terrain slope, and optional mapped grid proximity
+              </p>
+            </div>
+          </div>
+          <Link to="/site-suitability" className="btn btn-secondary btn-sm">
+            <span>Open Site Suitability</span>
+            <ArrowRight size={13} />
+          </Link>
+        </div>
       </section>
     </>
   );
@@ -458,11 +470,15 @@ export function OverviewDashboardPage() {
                 <span>Historical Data</span>
               </Link>
               <Link
-                to={`/future-prediction?plant_id=${encodeURIComponent(activePlantId)}`}
+                to={`/forecasts?plant_id=${encodeURIComponent(activePlantId)}`}
                 className="btn btn-primary btn-sm"
               >
                 <Sparkles size={13} />
                 <span>Predict Future Power</span>
+              </Link>
+              <Link to="/site-suitability" className="btn btn-secondary btn-sm">
+                <Compass size={13} />
+                <span>Site Suitability</span>
               </Link>
             </div>
           </div>
@@ -525,7 +541,7 @@ export function OverviewDashboardPage() {
             trend={residualLabel}
             subtext={
               summary.forecastPlantsCount > 0
-                ? `SVR forecasts across ${summary.forecastPlantsCount} plants`
+                ? `ML forecasts across ${summary.forecastPlantsCount} plants`
                 : 'No saved forecasts yet'
             }
             icon={Zap}
@@ -588,7 +604,7 @@ export function OverviewDashboardPage() {
                 <span className="eyebrow">Fleet Telemetry Matrix</span>
                 <h2 className={styles.sectionTitle}>Plant Performance</h2>
                 <p className={styles.sectionSubtitle}>
-                  Operational posture derived from latest SCADA/meter readings and open deviations
+                  Data availability &amp; generation summary from recorded readings (not live SCADA telemetry)
                 </p>
               </div>
               <Link to="/plants" className={styles.sectionLink}>
@@ -603,8 +619,10 @@ export function OverviewDashboardPage() {
                   key={item.plant.plant_id}
                   plant={item.plant}
                   currentPowerKw={item.currentPowerKw}
+                  latestReadingTimestamp={item.latestReadingTimestamp}
                   status={item.status}
                   statusReason={item.reason}
+                  activeAlertCount={item.activeAlertCount}
                 />
               ))}
             </div>
@@ -652,7 +670,7 @@ export function OverviewDashboardPage() {
       <PageHeader
         eyebrow="SECTOR 01 · SOLAR OBSERVATORY"
         title="Energy Overview"
-        subtitle="Real-time fleet solar output, SVR forecast alignment, atmospheric radiation telemetry, and anomaly protection."
+        subtitle="Real-time fleet solar output, ML forecast alignment, atmospheric radiation telemetry, and anomaly protection."
         actions={headerActions}
       />
       {renderBody()}

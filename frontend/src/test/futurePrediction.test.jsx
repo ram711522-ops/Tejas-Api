@@ -4,7 +4,6 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as forecastsApi from '../api/forecastsApi';
 import * as plantsApi from '../api/plantsApi';
 import * as predictionsApi from '../api/predictionsApi';
-import * as weatherApi from '../api/weatherApi';
 import { FuturePredictionPanel } from '../components/forecasts/FuturePredictionPanel';
 import { SettingsProvider } from '../context/SettingsContext';
 import { ToastProvider } from '../context/ToastContext';
@@ -13,7 +12,6 @@ import { getLocalYmdDate } from '../utils/date';
 import {
   FIXTURE_FORECASTS,
   FIXTURE_PLANTS,
-  FIXTURE_WEATHER_BY_PLANT,
 } from './fixtures/dashboardFixtures';
 
 beforeAll(() => {
@@ -139,13 +137,48 @@ describe('Stage 4 — Future Date & Time Solar Prediction UI', () => {
     expect(screen.getByText('53.79 °C')).toBeInTheDocument();
     expect(screen.getByText('104.5%')).toBeInTheDocument();
     expect(screen.getByText('8,500 kW (8.50 MW)')).toBeInTheDocument();
-    expect(screen.getByText('svr-pipeline-sklearn-1.8.0')).toBeInTheDocument();
+    expect(screen.getByText('Prediction Engine')).toBeInTheDocument();
+    expect(screen.getByText('ML Model')).toBeInTheDocument();
+    expect(screen.queryByText(/SVR|Support Vector|sklearn/i)).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Why This Prediction?' })).toBeInTheDocument();
 
     // Informational advisory warnings (role=status, NOT fatal alert)
     const advisoryRegion = screen.getByRole('status');
     expect(advisoryRegion).toHaveTextContent(/capped at the rated limit/i);
     expect(advisoryRegion).toHaveTextContent(/uses a baseline solar reference scaled to its installed capacity/i);
+
+    // Explicit Save Forecast action (including error retry -> saved confirmation)
+    const saveBtn = screen.getByRole('button', { name: /Save Forecast/i });
+    const createSpy = vi
+      .spyOn(forecastsApi, 'createForecast')
+      .mockRejectedValueOnce({ status: 500, message: 'Database unavailable' })
+      .mockResolvedValueOnce({
+        id: 501,
+        plant_id: 'TEJAS002',
+        forecast_timestamp: `${targetDate}T09:30:00Z`,
+        predicted_power_kw: 8500.0,
+        source: 'ml_model',
+        model_version: 'svr-pipeline-sklearn-1.8.0',
+        created_at: `${targetDate}T09:30:00Z`,
+      });
+
+    fireEvent.click(saveBtn);
+    expect(
+      await screen.findByText(/Could not save prediction to forecast history/i)
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Retry/i }));
+
+    expect(await screen.findByText('Saved Forecast #501')).toBeInTheDocument();
+    const resultCard = screen.getByLabelText('Future prediction result');
+    expect(within(resultCard).getByText('Saved to Forecast History')).toBeInTheDocument();
+    expect(createSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plant_id: 'TEJAS002',
+        predicted_power_kw: 8500.0,
+        source: 'ml_model',
+        model_version: 'svr-pipeline-sklearn-1.8.0',
+      })
+    );
   });
 
   it('prevents obviously past or invalid dates client-side without calling backend', async () => {
@@ -223,15 +256,23 @@ describe('Stage 4 — Future Date & Time Solar Prediction UI', () => {
     expect(screen.getByText(/Weather service timed out/i)).toBeInTheDocument();
   });
 
-  it('integrates inside ForecastsPage without disturbing existing Automatic Prediction or History flows', async () => {
+  it('integrates Section A preview + Save Forecast with Section B Saved Forecast History inside ForecastsPage', async () => {
     vi.spyOn(plantsApi, 'listPlants').mockResolvedValue(FIXTURE_PLANTS);
-    vi.spyOn(forecastsApi, 'fetchAllForecastsInRange').mockResolvedValue(FIXTURE_FORECASTS);
-    vi.spyOn(weatherApi, 'getPlantWeather').mockImplementation((id) =>
-      Promise.resolve(FIXTURE_WEATHER_BY_PLANT[id])
-    );
+    const listForecastSpy = vi
+      .spyOn(forecastsApi, 'fetchAllForecastsInRange')
+      .mockResolvedValue(FIXTURE_FORECASTS);
     const futureSpy = vi
       .spyOn(predictionsApi, 'predictFuturePower')
       .mockResolvedValue(makeFutureResult({ plant_id: 'TEJAS001', plant_name: 'Anantapur Solar Park' }));
+    const createSpy = vi.spyOn(forecastsApi, 'createForecast').mockResolvedValue({
+      id: 777,
+      plant_id: 'TEJAS001',
+      forecast_timestamp: `${getLocalYmdDate(1)}T09:30:00Z`,
+      predicted_power_kw: 4177.39,
+      source: 'ml_model',
+      model_version: 'svr-pipeline-sklearn-1.8.0',
+      created_at: `${getLocalYmdDate(1)}T09:30:00Z`,
+    });
 
     render(
       <SettingsProvider>
@@ -244,13 +285,47 @@ describe('Stage 4 — Future Date & Time Solar Prediction UI', () => {
     );
 
     expect(
-      await screen.findByRole('heading', { name: /Future Date & Time Solar Prediction/i })
+      await screen.findByRole('heading', { name: /Generate Future Prediction/i })
     ).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Automatic Prediction Workflow/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Saved Forecast History/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/^Solar Plant$/i)).toHaveValue('TEJAS001');
 
     fireEvent.click(screen.getByRole('button', { name: /Generate Prediction/i }));
     expect(await screen.findByLabelText('Future prediction result')).toBeInTheDocument();
     expect(futureSpy).toHaveBeenCalledWith('TEJAS001', getLocalYmdDate(1), 13, expect.any(AbortSignal));
+    expect(createSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Save Forecast/i }));
+    expect(await screen.findByText('Saved Forecast #777')).toBeInTheDocument();
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    expect(listForecastSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText(/\bSVR\b|Support Vector|sklearn/i)).not.toBeInTheDocument();
+  });
+
+  it('sanitizes backend explanation text containing technical algorithm names before display', async () => {
+    vi.spyOn(predictionsApi, 'predictFuturePower').mockResolvedValue(
+      makeFutureResult({
+        plant_id: 'TEJAS001',
+        explanation: {
+          title: 'Why This Prediction?',
+          summary:
+            'The Support Vector Regression model predicts 4,177.39 kW based on patterns learned by the SVR model.',
+          factors: [
+            {
+              key: 'model',
+              label: 'Forecasting',
+              detail: 'Computed by SVR Pipeline using weather inputs.',
+            },
+          ],
+        },
+      })
+    );
+
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: /Generate Prediction/i }));
+
+    expect(await screen.findByRole('heading', { name: 'Why This Prediction?' })).toBeInTheDocument();
+    expect(screen.queryByText(/\bSVR\b|Support Vector Regression/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/patterns learned by the ML model/i)).toBeInTheDocument();
   });
 });

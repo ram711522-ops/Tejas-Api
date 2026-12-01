@@ -6,11 +6,11 @@ import {
   BarChart3,
   CalendarClock,
   CalendarDays,
+  Compass,
   Cpu,
   LayoutDashboard,
   Search,
   Settings,
-  Zap,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { listPlants } from '../../api/plantsApi';
@@ -20,11 +20,11 @@ const STATIC_COMMANDS = [
   { id: 'overview', label: 'Overview', sub: 'Overall solar fleet dashboard & demonstration hub', to: '/', icon: LayoutDashboard },
   { id: 'plants', label: 'Solar Plants', sub: 'Register, edit, delete and manage multiple plants', to: '/plants', icon: Cpu },
   { id: 'historical', label: 'Historical Generation', sub: 'Select a plant and date to analyse hourly generation', to: '/historical', icon: CalendarDays },
-  { id: 'future', label: 'Future Prediction', sub: 'Predict power output for a plant, date and hour', to: '/future-prediction', icon: CalendarClock },
-  { id: 'forecasts', label: 'Forecasts', sub: 'View and manage saved predictions', to: '/forecasts', icon: Zap },
+  { id: 'forecasts', label: 'Future Prediction & Forecasts', sub: 'Generate future weather-driven predictions and manage saved forecast history', to: '/forecasts', icon: CalendarClock },
   { id: 'readings', label: 'Actual Readings', sub: 'Record and analyse actual electricity generation', to: '/readings', icon: Activity },
   { id: 'alerts', label: 'Comparison & Alerts', sub: 'Compare predicted vs actual output and monitor deviations', to: '/alerts', icon: AlertTriangle },
   { id: 'analytics', label: 'Analytics', sub: 'View plant-wise and fleet-level performance', to: '/analytics', icon: BarChart3 },
+  { id: 'site-suitability', label: 'Solar Site Suitability & Recommendations', sub: 'Screen Indian states and districts for potential solar plant locations', to: '/site-suitability', icon: Compass },
   { id: 'settings', label: 'Settings', sub: 'Backend connectivity, system health and preferences', to: '/settings', icon: Settings },
 ];
 

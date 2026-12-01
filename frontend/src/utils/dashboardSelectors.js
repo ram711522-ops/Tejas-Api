@@ -1,45 +1,133 @@
 import { alignForecastsAndReadings, computeAccuracyMetrics, sumFleetCapacityMw } from './analytics';
 
+const ENV_FRESHNESS_HOURS = Number(import.meta.env?.VITE_READING_FRESHNESS_HOURS);
+
+export const DEFAULT_READING_FRESHNESS_HOURS =
+  Number.isFinite(ENV_FRESHNESS_HOURS) && ENV_FRESHNESS_HOURS > 0 ? ENV_FRESHNESS_HOURS : 24;
+
+export const PLANT_STATUS = {
+  AWAITING_DATA: 'AWAITING DATA',
+  DATA_AVAILABLE: 'DATA AVAILABLE',
+  STALE_DATA: 'STALE DATA',
+  CONNECTION_OFFLINE: 'CONNECTION OFFLINE',
+};
+
+export const PLANT_STATUS_TONE = {
+  [PLANT_STATUS.DATA_AVAILABLE]: 'success',
+  [PLANT_STATUS.AWAITING_DATA]: 'neutral',
+  [PLANT_STATUS.STALE_DATA]: 'warning',
+  [PLANT_STATUS.CONNECTION_OFFLINE]: 'danger',
+};
+
+function resolveFreshnessThresholdHours(candidateHours) {
+  const numeric = Number(candidateHours);
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : DEFAULT_READING_FRESHNESS_HOURS;
+}
+
+function isTelemetryConnectionConfirmedOffline(plant, options = {}) {
+  if (options.connectivityConfirmedOffline === true) return true;
+  if (
+    options.connectivityCheck?.checked === true &&
+    options.connectivityCheck?.connected === false
+  ) {
+    return true;
+  }
+  if (
+    plant?.connectivity_check?.checked === true &&
+    plant?.connectivity_check?.connected === false
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /**
- * Determines a plant's operational status strictly from available reading and alert data.
- * Never marks a plant as Producing/online without a corresponding reading.
+ * Determines a plant's telemetry data-availability status strictly from recorded
+ * readings, configurable freshness thresholds, and verified connectivity checks.
+ * Never infers live physical operation from registration, plant_type, or capacity.
  */
-export function derivePlantStatus(plant, latestReading, plantAlerts = []) {
-  const hasActiveAlert = plantAlerts.some(
+export function derivePlantStatus(plant, latestReading, plantAlerts = [], options = {}) {
+  const activeAlertCount = plantAlerts.filter(
     (a) => a.status === 'open' || a.status === 'acknowledged'
-  );
+  ).length;
+  const hasActiveAlert = activeAlertCount > 0;
+  const thresholdHours = resolveFreshnessThresholdHours(options.freshnessThresholdHours);
+  const nowMs =
+    Number.isFinite(Number(options.nowMs)) && options.nowMs !== null
+      ? Number(options.nowMs)
+      : Date.now();
+
+  const rawPower = latestReading ? Number(latestReading.actual_power_kw) : NaN;
+  const hasPower = Number.isFinite(rawPower);
+  const currentPowerKw = hasPower ? rawPower : null;
+  const latestReadingTimestamp = latestReading?.timestamp || null;
+  const readingMs = latestReadingTimestamp ? new Date(latestReadingTimestamp).getTime() : NaN;
+  const hasValidTimestamp = Number.isFinite(readingMs);
+  const ageMs = hasValidTimestamp ? Math.max(0, nowMs - readingMs) : null;
+  const freshnessAgeHours = ageMs !== null ? Number((ageMs / (3600 * 1000)).toFixed(1)) : null;
+
+  if (isTelemetryConnectionConfirmedOffline(plant, options)) {
+    return {
+      status: PLANT_STATUS.CONNECTION_OFFLINE,
+      currentPowerKw,
+      latestReadingTimestamp,
+      hasActiveAlert,
+      activeAlertCount,
+      isStale: ageMs !== null ? ageMs > thresholdHours * 3600 * 1000 : false,
+      freshnessAgeHours,
+      freshnessThresholdHours: thresholdHours,
+      reason:
+        options.connectivityCheck?.reason ||
+        plant?.connectivity_check?.reason ||
+        'Verified connectivity check confirmed telemetry system is unavailable.',
+    };
+  }
 
   if (!latestReading) {
     return {
-      status: hasActiveAlert ? 'Warning' : 'Offline',
+      status: PLANT_STATUS.AWAITING_DATA,
       currentPowerKw: null,
+      latestReadingTimestamp: null,
+      hasActiveAlert,
+      activeAlertCount,
+      isStale: false,
+      freshnessAgeHours: null,
+      freshnessThresholdHours: thresholdHours,
       reason: hasActiveAlert
-        ? 'Active alert without recent SCADA/meter reading'
-        : 'No readings available in selected window',
+        ? 'No generation readings recorded yet (active deviation alert logged; live SCADA status unverified).'
+        : 'No generation readings recorded yet; awaiting telemetry or manual reading.',
     };
   }
 
-  const power = Number(latestReading.actual_power_kw);
-  if (hasActiveAlert) {
+  if (!hasValidTimestamp || ageMs > thresholdHours * 3600 * 1000) {
     return {
-      status: 'Warning',
-      currentPowerKw: power,
-      reason: 'Open or acknowledged deviation alert active',
-    };
-  }
-
-  if (power > 0) {
-    return {
-      status: 'Producing',
-      currentPowerKw: power,
-      reason: 'Active solar generation reported by latest reading',
+      status: PLANT_STATUS.STALE_DATA,
+      currentPowerKw,
+      latestReadingTimestamp,
+      hasActiveAlert,
+      activeAlertCount,
+      isStale: true,
+      freshnessAgeHours,
+      freshnessThresholdHours: thresholdHours,
+      reason: !hasValidTimestamp
+        ? 'Latest reading timestamp is missing or invalid; data freshness cannot be confirmed.'
+        : `Latest recorded reading is ${freshnessAgeHours}h old (threshold: ${thresholdHours}h); live operating state unconfirmed.`,
     };
   }
 
   return {
-    status: 'Idle',
-    currentPowerKw: power,
-    reason: 'Zero generation reported (nighttime or low irradiance)',
+    status: PLANT_STATUS.DATA_AVAILABLE,
+    currentPowerKw,
+    latestReadingTimestamp,
+    hasActiveAlert,
+    activeAlertCount,
+    isStale: false,
+    freshnessAgeHours,
+    freshnessThresholdHours: thresholdHours,
+    reason:
+      hasPower && rawPower > 0
+        ? `Recent reading recorded (${freshnessAgeHours}h ago). Data availability does not imply a live SCADA connection.`
+        : `Recent 0 kW reading recorded (${freshnessAgeHours}h ago); nighttime or low irradiance window.`,
   };
 }
 
@@ -151,6 +239,8 @@ export function deriveDashboardSummary({
   readings = [],
   alerts = [],
   dateWindow = '7d',
+  freshnessThresholdHours = DEFAULT_READING_FRESHNESS_HOURS,
+  connectivityByPlant = {},
 }) {
   const totalCapacityMw = sumFleetCapacityMw(plants);
   const totalCapacityKw = Number((totalCapacityMw * 1000).toFixed(1));
@@ -188,7 +278,10 @@ export function deriveDashboardSummary({
   const plantCards = plants.map((plant) => {
     const latestReading = latestReadingByPlant.get(plant.plant_id) || null;
     const plantAlerts = alerts.filter((a) => a.plant_id === plant.plant_id);
-    const derived = derivePlantStatus(plant, latestReading, plantAlerts);
+    const derived = derivePlantStatus(plant, latestReading, plantAlerts, {
+      freshnessThresholdHours,
+      connectivityCheck: connectivityByPlant[plant.plant_id],
+    });
     return {
       plant,
       latestReading,

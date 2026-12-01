@@ -74,7 +74,9 @@ describe('Phase 11 — Settings & System Diagnostics workflow', () => {
     expect(screen.getByText('ok')).toBeInTheDocument();
     expect(screen.getByText('Model Loaded')).toBeInTheDocument();
     expect(screen.getByText('Connected')).toBeInTheDocument();
-    expect(screen.getByText('6 active SVR features')).toBeInTheDocument();
+    expect(screen.getByText('6 active ML Model features')).toBeInTheDocument();
+    expect(screen.getByText('AI Prediction Engine')).toBeInTheDocument();
+    expect(screen.queryByText(/\bSVR\b/i)).not.toBeInTheDocument();
     expect(screen.getByText('TEJAS Solar Prediction API is running')).toBeInTheDocument();
     expect(screen.getByText('Database connection successful.')).toBeInTheDocument();
 

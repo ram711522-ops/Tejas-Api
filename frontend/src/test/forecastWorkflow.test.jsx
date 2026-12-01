@@ -1,18 +1,14 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as forecastsApi from '../api/forecastsApi';
 import * as plantsApi from '../api/plantsApi';
 import * as predictionsApi from '../api/predictionsApi';
-import * as weatherApi from '../api/weatherApi';
 import { SettingsProvider } from '../context/SettingsContext';
 import { ToastProvider } from '../context/ToastContext';
-import {
-  FIXTURE_FORECASTS,
-  FIXTURE_PLANTS,
-  FIXTURE_WEATHER_BY_PLANT,
-} from './fixtures/dashboardFixtures';
 import { ForecastsPage } from '../pages/ForecastsPage';
+import { getLocalYmdDate } from '../utils/date';
+import { FIXTURE_FORECASTS, FIXTURE_PLANTS } from './fixtures/dashboardFixtures';
 
 beforeAll(() => {
   globalThis.ResizeObserver = class {
@@ -22,11 +18,14 @@ beforeAll(() => {
   };
 });
 
-function renderForecasts() {
+function renderForecasts(initialEntry = '/forecasts') {
   return render(
     <SettingsProvider>
       <ToastProvider>
-        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <MemoryRouter
+          initialEntries={[initialEntry]}
+          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+        >
           <ForecastsPage />
         </MemoryRouter>
       </ToastProvider>
@@ -34,137 +33,198 @@ function renderForecasts() {
   );
 }
 
-const PREVIEW_RESPONSE = {
-  plant_id: 'TEJAS002',
-  plant_name: 'Kurnool East Array',
-  model_plant_code: 1,
-  plant_capacity_kw: 8500,
-  raw_model_prediction_kw: 24500.0,
-  training_plant_id: '4136001',
-  training_capacity_kw: 26000,
-  capacity_factor: 0.9423,
-  scaled_prediction_kw: 8910.4,
-  predicted_power_kw: 8500.0,
-  prediction_exceeds_capacity: true,
-  scaling_note:
-    'Raw model output was converted to a capacity factor using the training plant baseline.',
-  weather_source: 'open-meteo',
-  observed_at_local: '2026-11-28T11:15',
-  timezone: 'Asia/Kolkata',
-  inputs_used: {
-    AMBIENT_TEMPERATURE: { value: 32.1, unit: '°C', source: 'Open-Meteo weather data' },
-    IRRADIATION: { value: 0.89, unit: 'kW/m²', source: 'Open-Meteo shortwave radiation' },
-    MODULE_TEMPERATURE: {
-      value: 56.04,
-      unit: '°C',
-      source: 'Estimated, not measured',
-    },
-  },
-};
+function makeFuturePrediction(overrides = {}) {
+  const tomorrow = getLocalYmdDate(1);
+  return {
+    plant_id: 'TEJAS002',
+    plant_name: 'Kurnool East Array',
+    installed_capacity_kw: 8500,
+    predicted_power_kw: 6250.5,
+    capacity_factor: 0.7354,
+    model_version: 'svr-pipeline-sklearn-1.8.0',
+    scaling_note:
+      'Raw model output was converted to a capacity factor and scaled to installed capacity.',
+    target_date: tomorrow,
+    target_hour: 13,
+    plant_timezone: 'Asia/Kolkata',
+    forecast_timestamp_local: `${tomorrow}T13:00:00+05:30`,
+    forecast_timestamp_utc: `${tomorrow}T07:30:00Z`,
+    ambient_temperature_c: 32.1,
+    relative_humidity_percent: 38,
+    shortwave_radiation_w_m2: 810,
+    irradiation_kw_m2: 0.81,
+    module_temperature_c: 53.79,
+    warnings: [],
+    prediction_exceeds_capacity: false,
+    preview_only: true,
+    ...overrides,
+  };
+}
 
-describe('Phase 7 — Forecast Intelligence workflow', () => {
-  it('separates weather fetch, read-only preview, review details, and explicit save confirmation', async () => {
+describe('Unified Future Prediction & Forecasts workflow', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('previews future prediction without saving, saves via Save Forecast, and displays updated history with plant names', async () => {
+    const tomorrow = getLocalYmdDate(1);
+    const savedRow = {
+      id: 991,
+      plant_id: 'TEJAS002',
+      forecast_timestamp: `${tomorrow}T07:30:00Z`,
+      predicted_power_kw: 6250.5,
+      source: 'ml_model',
+      model_version: 'svr-pipeline-sklearn-1.8.0',
+      created_at: `${tomorrow}T07:30:00Z`,
+    };
+
+    let historyRows = [...FIXTURE_FORECASTS];
+    vi.spyOn(plantsApi, 'listPlants').mockResolvedValue(FIXTURE_PLANTS);
+    const listForecastSpy = vi
+      .spyOn(forecastsApi, 'fetchAllForecastsInRange')
+      .mockImplementation(async () => historyRows);
+    const futureSpy = vi
+      .spyOn(predictionsApi, 'predictFuturePower')
+      .mockResolvedValue(makeFuturePrediction());
+    const createSpy = vi.spyOn(forecastsApi, 'createForecast').mockImplementation(async () => {
+      historyRows = [savedRow, ...historyRows];
+      return savedRow;
+    });
+
+    renderForecasts();
+
+    expect(
+      await screen.findByRole('heading', { name: 'Future Prediction & Forecasts' })
+    ).toBeInTheDocument();
+
+    const sectionA = screen.getByLabelText('Section A: Generate Future Prediction');
+    const sectionB = screen.getByLabelText('Section B: Saved Forecast History');
+
+    // Section B shows existing saved forecasts with plant names and sanitized Prediction Engine labels
+    expect(await within(sectionB).findByText(`${FIXTURE_FORECASTS.length} records`)).toBeInTheDocument();
+    expect(within(sectionB).getAllByText('Anantapur Solar Park').length).toBeGreaterThanOrEqual(1);
+    expect(within(sectionB).getAllByText('Kurnool East Array').length).toBeGreaterThanOrEqual(1);
+    expect(within(sectionB).getByText('Prediction Engine')).toBeInTheDocument();
+    expect(screen.queryByText(/\bSVR\b|Support Vector|sklearn|svr_rbf/i)).not.toBeInTheDocument();
+
+    // 1. Select plant and generate future prediction preview
+    fireEvent.change(within(sectionA).getByLabelText(/Solar Plant/i), {
+      target: { value: 'TEJAS002' },
+    });
+    fireEvent.click(within(sectionA).getByRole('button', { name: /Generate Prediction/i }));
+
+    const resultCard = await within(sectionA).findByLabelText('Future prediction result');
+    expect(within(sectionA).getByText('Forecast Preview — Not Saved')).toBeInTheDocument();
+    expect(within(resultCard).getByText('6,250.5')).toBeInTheDocument();
+    expect(resultCard).toHaveTextContent('6,250.5 kW');
+    expect(within(resultCard).getByText('(6.25 MW)')).toBeInTheDocument();
+    expect(futureSpy).toHaveBeenCalledWith('TEJAS002', tomorrow, 13, expect.any(AbortSignal));
+    expect(createSpy).not.toHaveBeenCalled();
+
+    // 2. Explicit Save Forecast persists to database and updates Section B table
+    fireEvent.click(within(sectionA).getByRole('button', { name: /Save Forecast/i }));
+    expect(await within(sectionA).findByText('Saved Forecast #991')).toBeInTheDocument();
+    expect(createSpy).toHaveBeenCalledWith({
+      plant_id: 'TEJAS002',
+      forecast_timestamp: `${tomorrow}T07:30:00.000Z`,
+      predicted_power_kw: 6250.5,
+      source: 'ml_model',
+      model_version: 'svr-pipeline-sklearn-1.8.0',
+    });
+
+    expect(
+      await within(sectionB).findByText(`${FIXTURE_FORECASTS.length + 1} records`)
+    ).toBeInTheDocument();
+    expect(within(sectionB).getByText('6,250.5 kW')).toBeInTheDocument();
+    expect(listForecastSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('supports refreshing, searching by plant name, reviewing forecast details, and deleting a forecast', async () => {
     vi.spyOn(plantsApi, 'listPlants').mockResolvedValue(FIXTURE_PLANTS);
     const listForecastSpy = vi
       .spyOn(forecastsApi, 'fetchAllForecastsInRange')
       .mockResolvedValue(FIXTURE_FORECASTS);
-    const weatherSpy = vi
-      .spyOn(weatherApi, 'getPlantWeather')
-      .mockImplementation((id) => Promise.resolve(FIXTURE_WEATHER_BY_PLANT[id]));
-    const previewSpy = vi
-      .spyOn(predictionsApi, 'previewAutomaticPrediction')
-      .mockResolvedValue(PREVIEW_RESPONSE);
-    const saveSpy = vi.spyOn(predictionsApi, 'runAutomaticPrediction').mockResolvedValue({
-      ...PREVIEW_RESPONSE,
-      forecast_saved: true,
-      forecast_id: 991,
-      model_version: 'svr_rbf_v1',
-    });
-
-    renderForecasts();
-
-    // 1. Auto-selects first plant and loads weather telemetry
-    expect(await screen.findByText('31.4')).toBeInTheDocument();
-    expect(weatherSpy).toHaveBeenCalledWith('TEJAS001', undefined, { force: false });
-
-    // 2. Switch selected plant -> re-fetches weather for TEJAS002
-    const autoSection = screen.getByLabelText('Automatic Forecast Intelligence Workflow');
-    fireEvent.change(screen.getByLabelText(/01 · Target Solar Plant/i), {
-      target: { value: 'TEJAS002' },
-    });
-    expect(await within(autoSection).findByText(/Kurnool East Array/i)).toBeInTheDocument();
-    expect(weatherSpy).toHaveBeenCalledWith('TEJAS002', undefined, { force: false });
-
-    // 3. Preview only — must NOT save automatically
-    fireEvent.click(screen.getByRole('button', { name: /Preview Weather SVR/i }));
-    expect(await screen.findByText('Preview Only — Not Saved')).toBeInTheDocument();
-    expect(screen.getByText(/Unclipped scaled estimate \(8910\.4 kW\) exceeded installed capacity/i)).toBeInTheDocument();
-    expect(screen.getByText(/56\.04 °C/)).toBeInTheDocument();
-    expect(previewSpy).toHaveBeenCalledWith('TEJAS002');
-    expect(saveSpy).not.toHaveBeenCalled();
-
-    // 4. Explicit Save Forecast triggers POST /predict/automatic and refreshes list
-    fireEvent.click(screen.getByRole('button', { name: /Save Forecast \(Generate & Save\)/i }));
-    expect(await screen.findByText(/Forecast #991 persisted to MySQL/i)).toBeInTheDocument();
-    expect(saveSpy).toHaveBeenCalledWith('TEJAS002');
-    expect(listForecastSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
-
-    vi.restoreAllMocks();
-  });
-
-  it('handles forecast_saved=false warning, weather failure, prediction failure, and missing plants', async () => {
-    vi.spyOn(plantsApi, 'listPlants').mockResolvedValue(FIXTURE_PLANTS);
-    vi.spyOn(forecastsApi, 'fetchAllForecastsInRange').mockResolvedValue([]);
-    vi.spyOn(weatherApi, 'getPlantWeather').mockRejectedValueOnce({
-      status: 502,
-      message: 'Open-Meteo upstream timeout',
-    });
-    vi.spyOn(predictionsApi, 'runAutomaticPrediction').mockResolvedValueOnce({
-      ...PREVIEW_RESPONSE,
-      plant_id: 'TEJAS001',
-      forecast_saved: false,
-      forecast_id: null,
-      warning: 'Prediction succeeded but the forecast could not be saved.',
-    });
-
-    renderForecasts();
-
-    expect(await screen.findByText(/Weather lookup failed for TEJAS001/i)).toBeInTheDocument();
-    expect(screen.getByText(/Open-Meteo upstream timeout/i)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /Generate & Save/i }));
-    expect(
-      await screen.findByText('Prediction succeeded but the forecast could not be saved.')
-    ).toBeInTheDocument();
-
-    vi.restoreAllMocks();
-  });
-
-  it('supports search & source filtering, forecast creation, deletion, and empty plant state', async () => {
-    vi.spyOn(plantsApi, 'listPlants').mockResolvedValue(FIXTURE_PLANTS);
-    vi.spyOn(forecastsApi, 'fetchAllForecastsInRange').mockResolvedValue(FIXTURE_FORECASTS);
-    vi.spyOn(weatherApi, 'getPlantWeather').mockResolvedValue(FIXTURE_WEATHER_BY_PLANT.TEJAS001);
     const deleteSpy = vi.spyOn(forecastsApi, 'deleteForecast').mockResolvedValue(undefined);
 
-    const { unmount } = renderForecasts();
-    expect(await screen.findByText(`${FIXTURE_FORECASTS.length} records`)).toBeInTheDocument();
+    renderForecasts();
 
-    // Filter via search box
-    const searchInput = screen.getByLabelText('Search forecast history');
-    fireEvent.change(searchInput, { target: { value: 'TEJAS002' } });
-    const tejas2Count = FIXTURE_FORECASTS.filter((f) => f.plant_id === 'TEJAS002').length;
-    expect(screen.getByText(`${tejas2Count} records`)).toBeInTheDocument();
+    const sectionB = screen.getByLabelText('Section B: Saved Forecast History');
+    expect(
+      await within(sectionB).findByText(`${FIXTURE_FORECASTS.length} records`)
+    ).toBeInTheDocument();
 
+    // Refresh History button triggers fresh fetch
+    const callsBeforeRefresh = listForecastSpy.mock.calls.length;
+    fireEvent.click(within(sectionB).getByRole('button', { name: /Refresh History/i }));
+    expect(listForecastSpy.mock.calls.length).toBeGreaterThan(callsBeforeRefresh);
+    expect(await within(sectionB).findByText(`${FIXTURE_FORECASTS.length} records`)).toBeInTheDocument();
+
+    // Search by plant name
+    const searchInput = within(sectionB).getByLabelText('Search forecast history');
+    fireEvent.change(searchInput, { target: { value: 'Kurnool' } });
+    const kurnoolCount = FIXTURE_FORECASTS.filter((f) => f.plant_id === 'TEJAS002').length;
+    expect(within(sectionB).getByText(`${kurnoolCount} records`)).toBeInTheDocument();
     fireEvent.change(searchInput, { target: { value: '' } });
 
-    // Delete first row via ConfirmDialog
-    const firstId = [...FIXTURE_FORECASTS].sort(
+    // Review newest saved forecast row
+    const newest = [...FIXTURE_FORECASTS].sort(
       (a, b) => new Date(b.forecast_timestamp).getTime() - new Date(a.forecast_timestamp).getTime()
-    )[0].id;
-    fireEvent.click(screen.getByLabelText(`Delete forecast ${firstId}`));
-    const dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete Forecast' }));
-    expect(deleteSpy).toHaveBeenCalledWith(firstId);
+    )[0];
+    fireEvent.click(await within(sectionB).findByLabelText(`Review forecast ${newest.id}`));
+    const reviewDialog = await screen.findByRole('dialog');
+    expect(
+      within(reviewDialog).getByRole('heading', { name: new RegExp(`Forecast #${newest.id}`) })
+    ).toBeInTheDocument();
+    fireEvent.click(within(reviewDialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // Delete newest forecast row via ConfirmDialog
+    fireEvent.click(within(sectionB).getByLabelText(`Delete forecast ${newest.id}`));
+    const confirmDialog = await screen.findByRole('dialog');
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Delete Forecast' }));
+    expect(deleteSpy).toHaveBeenCalledWith(newest.id);
+  });
+
+  it('renders empty states cleanly and handles forecast history / prediction API errors with retry', async () => {
+    vi.spyOn(plantsApi, 'listPlants').mockResolvedValue(FIXTURE_PLANTS);
+    const listForecastSpy = vi
+      .spyOn(forecastsApi, 'fetchAllForecastsInRange')
+      .mockRejectedValueOnce({ status: 503, message: 'History service unavailable' })
+      .mockResolvedValueOnce([]);
+    vi.spyOn(predictionsApi, 'predictFuturePower').mockRejectedValueOnce({
+      status: 502,
+      message: 'Open-Meteo weather error',
+    });
+
+    const { unmount } = renderForecasts();
+
+    const sectionA = screen.getByLabelText('Section A: Generate Future Prediction');
+    const sectionB = screen.getByLabelText('Section B: Saved Forecast History');
+
+    // History API error -> Retry -> Empty saved forecasts state
+    expect(
+      await within(sectionB).findByText('Failed to load forecast history (HTTP 503)')
+    ).toBeInTheDocument();
+    expect(within(sectionB).getByText(/History service unavailable/i)).toBeInTheDocument();
+    fireEvent.click(within(sectionB).getByRole('button', { name: /Retry/i }));
+    expect(await within(sectionB).findByText('No saved forecasts found')).toBeInTheDocument();
+    expect(listForecastSpy).toHaveBeenCalledTimes(2);
+
+    // Future prediction API error in Section A
+    expect(
+      await within(sectionA).findByRole('option', { name: /Anantapur Solar Park/i })
+    ).toBeInTheDocument();
+    const generateBtn = within(sectionA).getByRole('button', { name: /Generate Prediction/i });
+    expect(generateBtn).toBeEnabled();
+    fireEvent.click(generateBtn);
+    expect(
+      await within(sectionA).findByText('Could not generate future prediction (HTTP 502)')
+    ).toBeInTheDocument();
+    expect(within(sectionA).getByText(/Open-Meteo weather error/i)).toBeInTheDocument();
 
     unmount();
     vi.restoreAllMocks();
@@ -173,8 +233,9 @@ describe('Phase 7 — Forecast Intelligence workflow', () => {
     vi.spyOn(plantsApi, 'listPlants').mockResolvedValue([]);
     vi.spyOn(forecastsApi, 'fetchAllForecastsInRange').mockResolvedValue([]);
     renderForecasts();
-    expect(await screen.findByText('No solar plants registered')).toBeInTheDocument();
-
-    vi.restoreAllMocks();
+    expect(
+      await screen.findByText('No plants available for future prediction')
+    ).toBeInTheDocument();
+    expect(await screen.findByText('No saved forecasts found')).toBeInTheDocument();
   });
 });

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { createForecast, updateForecast } from '../../api/forecastsApi';
 import { toUtcIso } from '../../utils/date';
+import { formatModelDisplayLabel } from '../../utils/modelDisplay';
 import styles from './ObservatoryModal.module.css';
 
 function toLocalDateTimeInput(isoString) {
@@ -26,7 +27,7 @@ export function ForecastFormModal({
   const [timestampLocal, setTimestampLocal] = useState('');
   const [predictedPower, setPredictedPower] = useState('');
   const [source, setSource] = useState('manual');
-  const [modelVersion, setModelVersion] = useState('svr_rbf_v1');
+  const [modelVersion, setModelVersion] = useState('ml_model_v1');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -43,13 +44,17 @@ export function ForecastFormModal({
           : ''
       );
       setSource(initialForecast.source || 'manual');
-      setModelVersion(initialForecast.model_version || '');
+      setModelVersion(
+        initialForecast.model_version
+          ? formatModelDisplayLabel(initialForecast.model_version)
+          : ''
+      );
     } else {
       setPlantId(defaultPlantId || plants[0]?.plant_id || '');
       setTimestampLocal(toLocalDateTimeInput(new Date().toISOString()));
       setPredictedPower('');
       setSource('manual');
-      setModelVersion('svr_rbf_v1');
+      setModelVersion('ml_model_v1');
     }
   }, [open, mode, initialForecast, plants, defaultPlantId]);
 
@@ -81,13 +86,21 @@ export function ForecastFormModal({
     setSubmitting(true);
     try {
       const utcIso = toUtcIso(new Date(timestampLocal));
+      const trimmedVersion = modelVersion.trim();
+      const rawExisting = initialForecast?.model_version || '';
+      const resolvedModelVersion =
+        mode === 'edit' &&
+        rawExisting &&
+        trimmedVersion === formatModelDisplayLabel(rawExisting)
+          ? rawExisting
+          : trimmedVersion || null;
       let saved;
       if (mode === 'edit' && initialForecast) {
         saved = await updateForecast(initialForecast.id, {
           forecast_timestamp: utcIso,
           predicted_power_kw: powerNum,
           source,
-          model_version: modelVersion.trim() || null,
+          model_version: resolvedModelVersion,
         });
       } else {
         if (!plantId) {
@@ -100,7 +113,7 @@ export function ForecastFormModal({
           forecast_timestamp: utcIso,
           predicted_power_kw: powerNum,
           source,
-          model_version: modelVersion.trim() || null,
+          model_version: resolvedModelVersion,
         });
       }
       onSuccess?.(saved, mode);
@@ -225,12 +238,12 @@ export function ForecastFormModal({
 
           <div className={styles.field}>
             <label htmlFor="fc-version" className={styles.label}>
-              Model Version
+              Prediction Engine
             </label>
             <input
               id="fc-version"
               className="input-field mono"
-              placeholder="svr_rbf_v1"
+              placeholder="ml_model_v1"
               value={modelVersion}
               onChange={(e) => setModelVersion(e.target.value)}
             />

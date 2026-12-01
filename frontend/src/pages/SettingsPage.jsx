@@ -198,7 +198,7 @@ export function SettingsPage() {
       <PageHeader
         eyebrow="SECTOR 07 · SYSTEM CALIBRATION & PREFERENCES"
         title="Settings & Diagnostics"
-        subtitle="Configure observatory appearance, application preferences, backend connection target, operator session access, and inspect live FastAPI/SVR/database health."
+        subtitle="Configure dashboard appearance, application preferences, backend connection target, operator session access, and inspect live API, AI Prediction Engine, and database health."
         actions={
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             {savedTag ? (
@@ -295,7 +295,7 @@ export function SettingsPage() {
                       </div>
                     </div>
                     <div className={styles.diagCell}>
-                      <div className={styles.label}>SVR ML Artifact</div>
+                      <div className={styles.label}>AI Prediction Engine</div>
                       <div style={{ marginTop: 6 }}>
                         <StatusIndicator
                           tone={health.model_loaded ? 'success' : 'danger'}
@@ -349,7 +349,7 @@ export function SettingsPage() {
                         style={{ fontSize: 12, marginTop: 6, color: 'var(--text-primary)' }}
                       >
                         {typeof health.model_features === 'number'
-                          ? `${health.model_features} active SVR features`
+                          ? `${health.model_features} active ML Model features`
                           : Array.isArray(health.model_features)
                             ? `${health.model_features.length} features`
                             : '—'}

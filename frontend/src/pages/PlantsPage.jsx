@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Compass,
   Cpu,
   LayoutGrid,
   List,
@@ -21,20 +22,20 @@ import { ErrorState } from '../components/feedback/ErrorState';
 import { LoadingState } from '../components/feedback/LoadingState';
 import { PlantFormModal } from '../components/forms/PlantFormModal';
 import { PageHeader } from '../components/layout/PageHeader';
+import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import { usePlantsData } from '../hooks/usePlantsData';
 import { sumFleetCapacityMw } from '../utils/analytics';
-import { derivePlantStatus } from '../utils/dashboardSelectors';
+import {
+  derivePlantStatus,
+  PLANT_STATUS,
+  PLANT_STATUS_TONE,
+} from '../utils/dashboardSelectors';
+import { formatTimestamp } from '../utils/date';
 import styles from './PlantsPage.module.css';
 
-const STATUS_TONE = {
-  Producing: 'success',
-  Idle: 'neutral',
-  Warning: 'warning',
-  Offline: 'danger',
-};
-
 export function PlantsPage() {
+  const { settings } = useSettings();
   const { plants, readings, alerts, loading, error, refresh } = usePlantsData();
   const { addToast } = useToast();
 
@@ -60,18 +61,16 @@ export function PlantsPage() {
     return plants.map((plant) => {
       const latestReading = latestReadingMap.get(plant.plant_id) || null;
       const plantAlerts = alerts.filter((a) => a.plant_id === plant.plant_id);
-      const activeAlertCount = plantAlerts.filter(
-        (a) => a.status === 'open' || a.status === 'acknowledged'
-      ).length;
-      const derived = derivePlantStatus(plant, latestReading, plantAlerts);
+      const derived = derivePlantStatus(plant, latestReading, plantAlerts, {
+        freshnessThresholdHours: settings.readingFreshnessHours,
+      });
       return {
         plant,
         latestReading,
-        activeAlertCount,
         ...derived,
       };
     });
-  }, [plants, readings, alerts]);
+  }, [plants, readings, alerts, settings.readingFreshnessHours]);
 
   const plantTypes = useMemo(() => {
     const unique = new Set(plants.map((p) => p.plant_type).filter(Boolean));
@@ -195,17 +194,25 @@ export function PlantsPage() {
       label: 'Latest Gen (kW)',
       align: 'right',
       numeric: true,
-      render: (row) =>
-        row.currentPowerKw !== null && row.currentPowerKw !== undefined
-          ? Number(row.currentPowerKw).toLocaleString(undefined, { maximumFractionDigits: 1 })
-          : 'No reading',
+      render: (row) => (
+        <div>
+          <div>
+            {row.currentPowerKw !== null && row.currentPowerKw !== undefined
+              ? Number(row.currentPowerKw).toLocaleString(undefined, { maximumFractionDigits: 1 })
+              : 'No reading'}
+          </div>
+          <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+            {row.latestReadingTimestamp ? formatTimestamp(row.latestReadingTimestamp) : 'No readings recorded'}
+          </div>
+        </div>
+      ),
     },
     {
       key: 'status',
       label: 'Status',
       render: (row) => (
         <StatusIndicator
-          tone={STATUS_TONE[row.status] || 'neutral'}
+          tone={PLANT_STATUS_TONE[row.status] || 'neutral'}
           label={row.status}
           title={row.reason}
         />
@@ -266,6 +273,10 @@ export function PlantsPage() {
               <RefreshCw size={14} className={loading ? 'spin' : ''} />
               <span>Refresh</span>
             </button>
+            <Link to="/site-suitability" className="btn btn-secondary btn-sm">
+              <Compass size={14} />
+              <span>Site Recommendations</span>
+            </Link>
             <button type="button" className="btn btn-primary" onClick={handleOpenAdd}>
               <Plus size={15} />
               <span>Add Plant</span>
@@ -309,10 +320,10 @@ export function PlantsPage() {
             onChange={(e) => setStatusFilter(e.target.value)}
           >
             <option value="all">All Statuses</option>
-            <option value="Producing">Producing</option>
-            <option value="Warning">Warning</option>
-            <option value="Idle">Idle</option>
-            <option value="Offline">Offline</option>
+            <option value={PLANT_STATUS.DATA_AVAILABLE}>{PLANT_STATUS.DATA_AVAILABLE}</option>
+            <option value={PLANT_STATUS.STALE_DATA}>{PLANT_STATUS.STALE_DATA}</option>
+            <option value={PLANT_STATUS.AWAITING_DATA}>{PLANT_STATUS.AWAITING_DATA}</option>
+            <option value={PLANT_STATUS.CONNECTION_OFFLINE}>{PLANT_STATUS.CONNECTION_OFFLINE}</option>
           </select>
         </div>
 
@@ -372,6 +383,7 @@ export function PlantsPage() {
               key={item.plant.plant_id}
               plant={item.plant}
               currentPowerKw={item.currentPowerKw}
+              latestReadingTimestamp={item.latestReadingTimestamp}
               status={item.status}
               statusReason={item.reason}
               activeAlertCount={item.activeAlertCount}

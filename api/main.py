@@ -29,6 +29,7 @@ from plants.router import (
     router as plants_router,
 )
 from readings.router import router as readings_router
+from suitability.router import router as suitability_router
 from weather.router import router as weather_router
 from weather.service import (
     WeatherServiceError,
@@ -826,5 +827,6 @@ for _router in (
     forecasts_router,
     weather_router,
     alerts_router,
+    suitability_router,
 ):
     app.include_router(_router, dependencies=[Depends(authenticate_user)])

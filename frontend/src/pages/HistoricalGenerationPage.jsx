@@ -30,6 +30,8 @@ import { StatusIndicator } from '../components/data-display/StatusIndicator';
 import { EmptyState } from '../components/feedback/EmptyState';
 import { ErrorState } from '../components/feedback/ErrorState';
 import { LoadingState } from '../components/feedback/LoadingState';
+import { ModuleSubNav } from '../components/layout/ModuleSubNav';
+import { GENERATION_TABS } from '../components/layout/moduleTabs';
 import { PageHeader } from '../components/layout/PageHeader';
 import { computeGenerationSummary } from '../utils/analytics';
 import { formatHour12Label, getLocalYmdDate } from '../utils/date';
@@ -313,26 +315,23 @@ export function HistoricalGenerationPage() {
   return (
     <div className={styles.root}>
       <PageHeader
-        breadcrumb="SECTOR 03 · HISTORICAL GENERATION ANALYSIS"
+        breadcrumb="GENERATION · HISTORICAL GENERATION"
         title="Historical Generation"
-        subtitle="Select a solar plant and calendar date to inspect recorded hourly electricity generation, daytime curves, and peak generation hours."
+        subtitle="Select a solar plant and calendar date to inspect recorded hourly electricity generation and highlight peak hours."
         actions={
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <Link to="/readings" className="btn btn-secondary btn-sm">
-              <span>Manage Actual Readings</span>
-            </Link>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => loadDailyReadings(selectedPlantId, selectedDate, true)}
-              disabled={loading || readingsLoading || !selectedPlantId}
-            >
-              <RefreshCw size={14} className={readingsLoading ? 'spin' : ''} />
-              <span>Refresh</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => loadDailyReadings(selectedPlantId, selectedDate, true)}
+            disabled={loading || readingsLoading || !selectedPlantId}
+          >
+            <RefreshCw size={14} className={readingsLoading ? 'spin' : ''} />
+            <span>Refresh</span>
+          </button>
         }
       />
+
+      <ModuleSubNav label="Generation sections" items={GENERATION_TABS} />
 
       {loading ? (
         <LoadingState variant="cards" cards={4} message="Loading solar plants..." />
@@ -397,7 +396,7 @@ export function HistoricalGenerationPage() {
                   onClick={() => loadDailyReadings(selectedPlantId, selectedDate, true)}
                 >
                   <CalendarDays size={15} />
-                  <span>{readingsLoading ? 'Loading Records...' : 'Retrieve Historical Data'}</span>
+                  <span>{readingsLoading ? 'Loading Readings...' : 'Load Historical Readings'}</span>
                 </button>
               </div>
             </div>

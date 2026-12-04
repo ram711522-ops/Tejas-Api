@@ -21,15 +21,15 @@ function cleanParams(params = {}) {
   return cleaned;
 }
 
-export async function listAlerts(params = {}, signal, { force = false } = {}) {
+export async function listAlerts(params = {}, _signal, { force = false } = {}) {
   const query = cleanParams(params);
   const cacheKey = `alerts:list:${JSON.stringify(query)}`;
   return cachedRequest(
     cacheKey,
     async () => {
+      // Do not bind shared cached reads to a single mount's AbortSignal.
       const { data } = await apiClient.get('/alerts', {
         params: query,
-        signal,
       });
       return validateAlertListResponse(data);
     },

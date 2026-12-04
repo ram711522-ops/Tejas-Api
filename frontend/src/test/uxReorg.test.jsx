@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearApiCache } from '../api/cache';
 import * as alertsApi from '../api/alertsApi';
 import * as deviationsApi from '../api/deviationsApi';
 import * as forecastsApi from '../api/forecastsApi';
@@ -61,12 +62,18 @@ function createMemoryStorage() {
 
 describe('TEJAS UI/UX Reorganisation — Navigation, Overview, Historical, Future Prediction', () => {
   beforeEach(() => {
+    clearApiCache();
     vi.restoreAllMocks();
     vi.stubGlobal('localStorage', createMemoryStorage());
     vi.stubGlobal('sessionStorage', createMemoryStorage());
   });
 
-  it('renders all 8 main navigation items with merged Future Prediction & Forecasts', async () => {
+  afterEach(() => {
+    clearApiCache();
+    vi.restoreAllMocks();
+  });
+
+  it('renders all 6 top-level navigation modules without Settings in main navigation', async () => {
     vi.spyOn(systemApi, 'getSystemHealth').mockResolvedValue(FIXTURE_HEALTH);
     vi.spyOn(plantsApi, 'listPlants').mockResolvedValue(FIXTURE_PLANTS);
 
@@ -82,15 +89,14 @@ describe('TEJAS UI/UX Reorganisation — Navigation, Overview, Historical, Futur
     const expectedLinks = [
       ['Overview', '/'],
       ['Solar Plants', '/plants'],
-      ['Historical Generation', '/historical'],
-      ['Future Prediction & Forecasts', '/forecasts'],
-      ['Actual Readings', '/readings'],
-      ['Comparison & Alerts', '/alerts'],
-      ['Analytics', '/analytics'],
-      ['Settings', '/settings'],
+      ['Generation', '/historical'],
+      ['Forecasts', '/forecasts'],
+      ['Site Suitability', '/site-suitability'],
+      ['Monitoring & Analytics', '/alerts'],
     ];
 
-    expect(within(nav).getAllByRole('link')).toHaveLength(8);
+    expect(within(nav).getAllByRole('link')).toHaveLength(6);
+    expect(within(nav).queryByRole('link', { name: /Settings/i })).not.toBeInTheDocument();
 
     for (const [label, href] of expectedLinks) {
       const link = within(nav).getByRole('link', { name: new RegExp(label, 'i') });
@@ -98,16 +104,21 @@ describe('TEJAS UI/UX Reorganisation — Navigation, Overview, Historical, Futur
     }
   });
 
-  it('renders Overview welcome banner, plant selector, 5 KPIs, 5 merged feature cards, and Explore TEJAS sequence', async () => {
+  it('renders Solar Plant Operations Centre with plant selector, attention banner, 4 KPIs, and recommended actions', async () => {
     vi.spyOn(systemApi, 'getSystemHealth').mockResolvedValue(FIXTURE_HEALTH);
     vi.spyOn(plantsApi, 'listPlants').mockResolvedValue(FIXTURE_PLANTS);
-    vi.spyOn(forecastsApi, 'fetchAllForecastsInRange').mockResolvedValue(FIXTURE_FORECASTS);
-    vi.spyOn(readingsApi, 'fetchAllReadingsInRange').mockResolvedValue(FIXTURE_READINGS);
-    vi.spyOn(alertsApi, 'listAlerts').mockResolvedValue(FIXTURE_ALERTS);
-    vi.spyOn(weatherApi, 'getPlantWeather').mockImplementation((id) =>
-      Promise.resolve(FIXTURE_WEATHER_BY_PLANT[id])
+    vi.spyOn(forecastsApi, 'fetchAllForecastsInRange').mockImplementation(
+      async ({ plant_id } = {}) =>
+        plant_id ? FIXTURE_FORECASTS.filter((f) => f.plant_id === plant_id) : FIXTURE_FORECASTS
     );
-    vi.spyOn(deviationsApi, 'previewComparison').mockResolvedValue(FIXTURE_COMPARE);
+    vi.spyOn(readingsApi, 'listReadings').mockResolvedValue(FIXTURE_READINGS);
+    vi.spyOn(readingsApi, 'fetchAllReadingsInRange').mockImplementation(
+      async ({ plant_id } = {}) =>
+        plant_id ? FIXTURE_READINGS.filter((r) => r.plant_id === plant_id) : FIXTURE_READINGS
+    );
+    vi.spyOn(alertsApi, 'listAlerts').mockImplementation(async ({ plant_id } = {}) =>
+      plant_id ? FIXTURE_ALERTS.filter((a) => a.plant_id === plant_id) : FIXTURE_ALERTS
+    );
 
     render(
       <SettingsProvider>
@@ -118,52 +129,45 @@ describe('TEJAS UI/UX Reorganisation — Navigation, Overview, Historical, Futur
     );
 
     expect(
-      await screen.findByRole('heading', { name: 'TEJAS Solar Intelligence Platform' })
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        /Monitor solar energy generation, analyse historical performance, predict future output and identify operational deviations\./i
-      )
+      await screen.findByRole('heading', { name: 'Solar Plant Operations Centre' })
     ).toBeInTheDocument();
 
-    // Plant selector in Welcome section + updated quick link to /forecasts
-    const plantSelector = screen.getByLabelText('Select solar plant');
-    expect(plantSelector).toHaveValue('TEJAS001');
+    // Dynamic plant selector populated from GET /plants and selecting plant switches telemetry & action routes
+    const plantSelector = await screen.findByLabelText('Select Solar Plant');
+    expect(within(plantSelector).getAllByRole('option')).toHaveLength(FIXTURE_PLANTS.length);
+
     fireEvent.change(plantSelector, { target: { value: 'TEJAS002' } });
     expect(plantSelector).toHaveValue('TEJAS002');
-    expect(screen.getByRole('link', { name: /Predict Future Power/i })).toHaveAttribute(
+
+    const selectionSection = screen.getByLabelText('Plant Selection');
+    expect(await within(selectionSection).findByText('TEJAS002')).toBeInTheDocument();
+    expect(within(selectionSection).getByText('8.5 MW')).toBeInTheDocument();
+
+    // 4 Core Operational KPI Cards
+    const metrics = screen.getByLabelText('Plant Performance Metrics');
+    expect(within(metrics).getByText('Latest Actual Power')).toBeInTheDocument();
+    expect(within(metrics).getByText('Capacity Utilization')).toBeInTheDocument();
+    expect(within(metrics).getByText("Today's Generation")).toBeInTheDocument();
+    expect(within(metrics).getByText('Active Alerts')).toBeInTheDocument();
+
+    // Plant Attention Banner & Recommended Actions scoped to TEJAS002
+    const attention = screen.getByLabelText('Plant Attention');
+    expect(await within(attention).findByText(/2 Active Alerts/i)).toBeInTheDocument();
+
+    const actionsSection = screen.getByLabelText('Recommended Actions');
+    expect(within(actionsSection).getByRole('link', { name: /Review Alerts/i })).toHaveAttribute(
       'href',
-      '/forecasts?plant_id=TEJAS002'
+      '/alerts?plant_id=TEJAS002'
+    );
+    expect(
+      within(actionsSection).getByRole('link', { name: /Compare Forecast vs Actual/i })
+    ).toHaveAttribute('href', '/comparison?plant_id=TEJAS002');
+    expect(within(actionsSection).getByRole('link', { name: /View Plant Details/i })).toHaveAttribute(
+      'href',
+      '/plants/TEJAS002'
     );
 
-    // KPI cards including Total Registered Plants
-    expect(screen.getByText('Total Registered Plants')).toBeInTheDocument();
-    expect(screen.getByText('Total Installed Capacity')).toBeInTheDocument();
-    expect(screen.getByText('Current Generation')).toBeInTheDocument();
-    expect(screen.getByText('Predicted Generation')).toBeInTheDocument();
-    expect(screen.getByText('Performance / Deviation')).toBeInTheDocument();
-
-    // 5 Merged Feature Cards
-    const featuresSection = screen.getByLabelText('Core TEJAS Capabilities');
-    expect(within(featuresSection).getAllByRole('link')).toHaveLength(5);
-    expect(within(featuresSection).getByRole('link', { name: /Manage Plants/i })).toHaveAttribute('href', '/plants');
-    expect(within(featuresSection).getByRole('link', { name: /Explore Historical Data/i })).toHaveAttribute('href', '/historical');
-    expect(
-      within(featuresSection).getByRole('link', { name: /Predict & Manage Forecasts/i })
-    ).toHaveAttribute('href', '/forecasts');
-    expect(within(featuresSection).getByRole('link', { name: /Compare Performance/i })).toHaveAttribute('href', '/readings');
-    expect(within(featuresSection).getByRole('link', { name: /View Alerts/i })).toHaveAttribute('href', '/alerts');
-
-    // Explore TEJAS 5-step demonstration sequence
-    const explore = screen.getByLabelText('Explore TEJAS');
-    expect(within(explore).getByText('Register or select a solar plant.')).toBeInTheDocument();
-    expect(within(explore).getByText('Explore historical generation.')).toBeInTheDocument();
-    const step3Link = within(explore)
-      .getByText('Generate a future power prediction and save forecasts.')
-      .closest('a');
-    expect(step3Link).toHaveAttribute('href', '/forecasts');
-    expect(within(explore).getByText('Compare predicted and actual generation.')).toBeInTheDocument();
-    expect(within(explore).getByText('Review operational alerts.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Recent Activity')).toBeInTheDocument();
     expect(screen.queryByText(/\bSVR\b|Support Vector/i)).not.toBeInTheDocument();
   });
 

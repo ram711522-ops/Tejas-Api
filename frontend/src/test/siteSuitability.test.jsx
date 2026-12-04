@@ -65,7 +65,6 @@ import { CommandPalette } from '../components/layout/CommandPalette';
 import { ToastContainer } from '../components/feedback/ToastContainer';
 import { SettingsProvider } from '../context/SettingsContext';
 import { ToastProvider } from '../context/ToastContext';
-import { OverviewDashboardPage } from '../pages/OverviewDashboardPage';
 import { PlantsPage } from '../pages/PlantsPage';
 import { SiteSuitabilityPage } from '../pages/SiteSuitabilityPage';
 import {
@@ -448,6 +447,13 @@ describe('Phase 3 — Solar Site Suitability & Recommendations', () => {
     ).toBeInTheDocument();
     expect(within(detailPanel).getByText('Score: Data unavailable')).toBeInTheDocument();
     expect(within(detailPanel).getAllByText('Data unavailable').length).toBeGreaterThanOrEqual(3);
+
+    // Map zoom actions: Zoom to Selected & Fit District
+    fireEvent.click(screen.getByRole('button', { name: /Zoom to Selected/i }));
+    expect(setViewSpy).toHaveBeenCalledWith([16.89, 78.02], 12, { animate: true });
+    const fitsBefore = fitBoundsSpy.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: /Fit District/i }));
+    expect(fitBoundsSpy.mock.calls.length).toBeGreaterThan(fitsBefore);
   });
 
   it('handles regions & analysis API errors cleanly with working Retry actions', async () => {
@@ -561,7 +567,7 @@ describe('Phase 3 — Solar Site Suitability & Recommendations', () => {
     expect(screen.queryByLabelText('Previous successful analysis')).not.toBeInTheDocument();
   });
 
-  it('exposes Site Suitability access from Overview, Solar Plants, and Command Palette while keeping 8 primary nav links', async () => {
+  it('exposes Site Suitability across the 6-module nav, Solar Plants, and Command Palette without Settings in primary nav', async () => {
     vi.spyOn(systemApi, 'getSystemHealth').mockResolvedValue(FIXTURE_HEALTH);
     vi.spyOn(plantsApi, 'listPlants').mockResolvedValue(FIXTURE_PLANTS);
     vi.spyOn(forecastsApi, 'fetchAllForecastsInRange').mockResolvedValue(FIXTURE_FORECASTS);
@@ -573,7 +579,7 @@ describe('Phase 3 — Solar Site Suitability & Recommendations', () => {
     );
     vi.spyOn(deviationsApi, 'previewComparison').mockResolvedValue(FIXTURE_COMPARE);
 
-    // Primary nav remains 8 entries
+    // Primary nav contains strictly 6 modules (including Site Suitability, excluding Settings)
     const navView = render(
       <SettingsProvider>
         <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
@@ -581,20 +587,14 @@ describe('Phase 3 — Solar Site Suitability & Recommendations', () => {
         </MemoryRouter>
       </SettingsProvider>
     );
-    expect(within(screen.getByRole('navigation', { name: 'Primary navigation' })).getAllByRole('link')).toHaveLength(8);
-    navView.unmount();
-
-    // Overview dashboard provides /site-suitability access
-    const overviewView = render(
-      <SettingsProvider>
-        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-          <OverviewDashboardPage />
-        </MemoryRouter>
-      </SettingsProvider>
+    const primaryNav = screen.getByRole('navigation', { name: 'Primary navigation' });
+    expect(within(primaryNav).getAllByRole('link')).toHaveLength(6);
+    expect(within(primaryNav).getByRole('link', { name: /Site Suitability/i })).toHaveAttribute(
+      'href',
+      '/site-suitability'
     );
-    const overviewLinks = await screen.findAllByRole('link', { name: /Site Suitability/i });
-    expect(overviewLinks.some((el) => el.getAttribute('href') === '/site-suitability')).toBe(true);
-    overviewView.unmount();
+    expect(within(primaryNav).queryByRole('link', { name: /Settings/i })).not.toBeInTheDocument();
+    navView.unmount();
 
     // Solar Plants page provides Site Recommendations button -> /site-suitability
     const plantsView = render(

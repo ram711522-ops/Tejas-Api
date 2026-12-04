@@ -231,9 +231,9 @@ export function SiteSuitabilityPage() {
   return (
     <div className={styles.root}>
       <PageHeader
-        eyebrow="SECTOR 09 · PRELIMINARY GEOSPATIAL SCREENING"
+        breadcrumb="SITE SUITABILITY"
         title="Solar Site Suitability & Recommendations"
-        subtitle="On-demand district screening combining 20-year historical irradiance, modelled PV yield, terrain slope, and optional mapped infrastructure."
+        subtitle="On-demand district screening using 20-year irradiance, modelled PV yield, terrain slope, and optional mapped infrastructure."
       />
 
       {/* Location Selection Form */}

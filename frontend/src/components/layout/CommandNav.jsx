@@ -5,84 +5,85 @@ import {
   BarChart3,
   CalendarClock,
   CalendarDays,
+  Compass,
   Cpu,
+  GitCompareArrows,
   LayoutDashboard,
   Menu,
   Moon,
-  RefreshCw,
   Search,
-  Settings,
   Sun,
   X,
 } from 'lucide-react';
-import { NavLink } from 'react-router-dom';
-import { getSystemHealth, subscribeSystemHealth } from '../../api/systemApi';
+import { NavLink, useLocation } from 'react-router-dom';
 import { useSettings } from '../../context/SettingsContext';
-import { useAsyncData } from '../../hooks/useAsyncData';
-import { StatusIndicator } from '../data-display/StatusIndicator';
+import { BackendStatus } from './BackendStatus';
 import styles from './CommandNav.module.css';
 import { CommandPalette } from './CommandPalette';
 
 const NAV_ITEMS = [
   { code: '01', to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
-  { code: '02', to: '/plants', label: 'Solar Plants', icon: Cpu },
-  { code: '03', to: '/historical', label: 'Historical Generation', icon: CalendarDays },
-  { code: '04', to: '/forecasts', label: 'Future Prediction & Forecasts', icon: CalendarClock },
-  { code: '05', to: '/readings', label: 'Actual Readings', icon: Activity },
-  { code: '06', to: '/alerts', label: 'Comparison & Alerts', icon: AlertTriangle },
-  { code: '07', to: '/analytics', label: 'Analytics', icon: BarChart3 },
-  { code: '08', to: '/settings', label: 'Settings', icon: Settings },
+  {
+    code: '02',
+    to: '/plants',
+    label: 'Solar Plants',
+    icon: Cpu,
+    matchPrefixes: ['/plants'],
+  },
+  {
+    code: '03',
+    to: '/historical',
+    label: 'Generation',
+    icon: CalendarDays,
+    matchPrefixes: ['/historical', '/readings', '/generation'],
+  },
+  {
+    code: '04',
+    to: '/forecasts',
+    label: 'Forecasts',
+    icon: CalendarClock,
+    matchPrefixes: ['/forecasts', '/future-prediction'],
+  },
+  {
+    code: '05',
+    to: '/site-suitability',
+    label: 'Site Suitability',
+    icon: Compass,
+    matchPrefixes: ['/site-suitability'],
+  },
+  {
+    code: '06',
+    to: '/alerts',
+    label: 'Monitoring & Analytics',
+    icon: BarChart3,
+    matchPrefixes: ['/alerts', '/comparison', '/analytics', '/monitoring'],
+  },
 ];
 
-const MOBILE_PRIMARY = NAV_ITEMS.filter((i) =>
-  ['/', '/plants', '/historical', '/forecasts'].includes(i.to)
-);
-const MOBILE_SECONDARY = NAV_ITEMS.filter((i) =>
-  ['/readings', '/alerts', '/analytics', '/settings'].includes(i.to)
-);
+const MOBILE_PRIMARY = NAV_ITEMS.slice(0, 4);
+
+const MOBILE_MORE_ITEMS = [
+  { to: '/site-suitability', label: 'Site Suitability', icon: Compass },
+  { to: '/historical', label: 'Historical Generation', icon: CalendarDays },
+  { to: '/readings', label: 'Actual Readings', icon: Activity },
+  { to: '/comparison', label: 'Comparison', icon: GitCompareArrows },
+  { to: '/alerts', label: 'Alerts', icon: AlertTriangle },
+  { to: '/analytics', label: 'Analytics', icon: BarChart3 },
+];
+
+function isModuleActive(item, pathname) {
+  if (item.end) return pathname === '/';
+  const prefixes = item.matchPrefixes || [item.to];
+  return prefixes.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+}
 
 export function CommandNav() {
   const { settings, toggleTheme } = useSettings();
+  const { pathname } = useLocation();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  const [clockText, setClockText] = useState('');
-
-  const {
-    data: health,
-    loading: healthLoading,
-    error: healthError,
-    refetch: refetchHealth,
-    setData: setHealthData,
-    setError: setHealthError,
-  } = useAsyncData((signal, opts) => getSystemHealth(signal, opts), [settings.apiBaseUrl]);
-
-  useEffect(() => {
-    return subscribeSystemHealth(({ data, error }) => {
-      if (data) {
-        setHealthData(data);
-        setHealthError(null);
-      } else if (error) {
-        setHealthData(null);
-        setHealthError(error);
-      }
-    });
-  }, [setHealthData, setHealthError]);
-
-  useEffect(() => {
-    const updateClock = () => {
-      const now = new Date();
-      setClockText(
-        now.toLocaleTimeString(undefined, {
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: false,
-        })
-      );
-    };
-    updateClock();
-    const timer = window.setInterval(updateClock, 30000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     const handleKey = (e) => {
@@ -94,32 +95,6 @@ export function CommandNav() {
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, []);
-
-  const getHealthBadge = () => {
-    if (healthLoading && !health) {
-      return { tone: 'neutral', label: 'LINKING' };
-    }
-    if (healthError || !health) {
-      return {
-        tone: 'danger',
-        label: 'API OFFLINE',
-        title: healthError?.message || `Backend unreachable at ${settings.apiBaseUrl}`,
-      };
-    }
-    if (!health.database?.connected) {
-      return { tone: 'warning', label: 'DB OFFLINE', title: health.database?.message };
-    }
-    if (!health.model_loaded) {
-      return { tone: 'warning', label: 'NO MODEL' };
-    }
-    return {
-      tone: 'success',
-      label: 'LINK OK',
-      title: `FastAPI + MySQL + AI Prediction Engine (${health.model_features} features)`,
-    };
-  };
-
-  const badge = getHealthBadge();
 
   return (
     <>
@@ -144,7 +119,7 @@ export function CommandNav() {
             </div>
             <div>
               <span className={styles.brandName}>TEJAS</span>
-              <span className={styles.brandTag}>SOLAR OBSERVATORY</span>
+              <span className={styles.brandTag}>SOLAR INTELLIGENCE</span>
             </div>
           </NavLink>
         </div>
@@ -152,14 +127,14 @@ export function CommandNav() {
         <nav className={styles.navRail} aria-label="Primary navigation">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
+            const active = isModuleActive(item, pathname);
             return (
               <NavLink
                 key={item.to}
                 to={item.to}
                 end={item.end}
-                className={({ isActive }) =>
-                  `${styles.navItem} ${isActive ? styles.navItemActive : ''}`
-                }
+                className={`${styles.navItem} ${active ? styles.navItemActive : ''}`}
+                aria-current={active ? 'page' : undefined}
               >
                 <span className={styles.navCode}>{item.code}</span>
                 <Icon size={14} />
@@ -175,35 +150,21 @@ export function CommandNav() {
             className={styles.cmdBtn}
             onClick={() => setPaletteOpen(true)}
             aria-label="Open command search"
+            title="Search pages and solar plants (Ctrl+K)"
           >
             <Search size={13} />
-            <span className={styles.cmdLabel}>Jump</span>
+            <span className={styles.cmdLabel}>Search</span>
             <span className={styles.kbd}>Ctrl K</span>
           </button>
 
-          <span className={styles.clockChip} title="Local observatory time">
-            {clockText}
-          </span>
-
-          <div className={styles.healthCluster}>
-            <StatusIndicator tone={badge.tone} label={badge.label} title={badge.title} />
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={refetchHealth}
-              aria-label="Refresh backend health check"
-              title="Recheck /health"
-            >
-              <RefreshCw size={12} className={healthLoading ? 'spin' : ''} />
-            </button>
-          </div>
+          <BackendStatus />
 
           <button
             type="button"
             className="btn btn-ghost btn-sm"
             onClick={toggleTheme}
             aria-label="Toggle color theme"
-            title={settings.theme === 'dark' ? 'Daylight Editorial Mode' : 'Obsidian Observatory Mode'}
+            title={settings.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
           >
             {settings.theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
           </button>
@@ -214,14 +175,13 @@ export function CommandNav() {
       <nav className={styles.mobileDock} aria-label="Mobile navigation">
         {MOBILE_PRIMARY.map((item) => {
           const Icon = item.icon;
+          const active = isModuleActive(item, pathname);
           return (
             <NavLink
               key={item.to}
               to={item.to}
               end={item.end}
-              className={({ isActive }) =>
-                `${styles.dockLink} ${isActive ? styles.dockLinkActive : ''}`
-              }
+              className={`${styles.dockLink} ${active ? styles.dockLinkActive : ''}`}
             >
               <Icon size={18} />
               <span>{item.label}</span>
@@ -248,10 +208,17 @@ export function CommandNav() {
         >
           <div className={styles.moreSheet} role="dialog" aria-label="Additional views">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span className="eyebrow">System &amp; Telemetry Views</span>
-              <StatusIndicator tone={badge.tone} label={badge.label} />
+              <span className="eyebrow">TEJAS Modules</span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setMoreOpen(false)}
+                aria-label="Close navigation menu"
+              >
+                <X size={15} />
+              </button>
             </div>
-            {MOBILE_SECONDARY.map((item) => {
+            {MOBILE_MORE_ITEMS.map((item) => {
               const Icon = item.icon;
               return (
                 <NavLink

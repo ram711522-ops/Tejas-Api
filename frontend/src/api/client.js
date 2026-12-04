@@ -2,6 +2,7 @@ import axios from 'axios';
 import { buildBasicAuthHeader } from '../utils/auth';
 import { parseApiError } from '../utils/errorParser';
 import { API_CONFIG, DEFAULT_API_BASE_URL, normalizeBaseUrl } from './config';
+import { reportProtectedAuthError, reportProtectedAuthSuccess } from './connectionState';
 
 export { DEFAULT_API_BASE_URL };
 
@@ -30,9 +31,17 @@ apiClient.interceptors.request.use((config) => {
 });
 
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (!response.config?.publicEndpoint) {
+      reportProtectedAuthSuccess();
+    }
+    return response;
+  },
   (error) => {
     const parsed = parseApiError(error);
+    if (parsed.isAuthError) {
+      reportProtectedAuthError();
+    }
     const normalized = new Error(parsed.message);
     normalized.name = 'ApiError';
     normalized.status = parsed.status;

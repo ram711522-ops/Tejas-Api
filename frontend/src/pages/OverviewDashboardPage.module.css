@@ -1,394 +1,485 @@
-.root {
+.page {
   display: flex;
   flex-direction: column;
-  gap: 24px;
-}
-
-.headerControls {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-}
-
-.segmented {
-  display: inline-flex;
-  padding: 2px;
-  border-radius: var(--radius-sm);
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-}
-
-.segBtn {
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  padding: 5px 10px;
-  border-radius: var(--radius-xs);
-  transition: background-color var(--transition-fast), color var(--transition-fast);
-}
-
-.segBtn:hover {
-  color: var(--text-primary);
-}
-
-.segBtnActive {
-  background-color: var(--color-accent);
-  color: var(--text-inverse);
-}
-
-/* Welcome & Plant Selector */
-.welcomeCard {
-  padding: 20px 22px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-accent);
-  background:
-    radial-gradient(520px 200px at 94% 10%, rgba(245, 158, 11, 0.11), transparent 72%),
-    var(--bg-surface);
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr);
   gap: 20px;
+}
+
+.headerMeta {
+  display: flex;
   align-items: center;
-}
-
-.welcomeMain {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.welcomeTitle {
-  font-family: var(--font-display);
-  font-size: clamp(1.3rem, 2.2vw, 1.7rem);
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  color: var(--text-primary);
-}
-
-.welcomeSubtitle {
-  font-size: 13.5px;
-  color: var(--text-secondary);
-  line-height: 1.55;
-  max-width: 62ch;
-}
-
-.welcomeControls {
-  padding: 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background-color: var(--bg-surface-muted);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.selectorWrap {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.selectorLabel {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  color: var(--text-muted);
-}
-
-.selectedPlantMeta {
-  display: flex;
   flex-wrap: wrap;
-  gap: 6px 14px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-
-.welcomeActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 4px;
-}
-
-.kpiRail5 {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-}
-
-/* Core Feature Cards */
-.sectionBlock {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.featureGrid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.featureCard {
-  padding: 16px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background-color: var(--bg-surface);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  transition: border-color var(--transition-fast);
-}
-
-.featureCard:hover {
-  border-color: var(--border-accent);
-}
-
-.featureTop {
-  display: flex;
-  align-items: center;
   gap: 10px;
 }
 
-.featureIcon {
-  width: 34px;
-  height: 34px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background-color: var(--bg-surface-muted);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-accent);
-  flex-shrink: 0;
-}
-
-.tone_info {
-  color: var(--color-predicted);
-}
-
-.tone_success {
-  color: var(--color-success);
-}
-
-.tone_warning {
-  color: var(--color-warning);
-}
-
-.featureTitle {
-  font-family: var(--font-display);
-  font-size: 14.5px;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin: 0;
-}
-
-.featureDesc {
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--text-secondary);
-  flex: 1;
-}
-
-.featureFooter {
-  padding-top: 6px;
-  display: flex;
-  align-items: center;
-}
-
-/* Explore TEJAS Guided Sequence */
-.explorePanel {
-  padding: 16px 18px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background-color: var(--bg-surface);
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.exploreHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.exploreList {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.exploreStep {
-  min-width: 0;
-}
-
-.exploreLink {
-  height: 100%;
-  padding: 11px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background-color: var(--bg-surface-muted);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-primary);
+.updatedTag {
   font-size: 12px;
-  font-weight: 600;
-  transition: border-color var(--transition-fast), background-color var(--transition-fast);
-}
-
-.exploreLink:hover {
-  border-color: var(--border-accent);
-  background-color: var(--bg-surface-elevated);
-}
-
-.exploreBadge {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 700;
-  color: var(--color-accent);
-  padding: 2px 6px;
-  border-radius: var(--radius-xs);
-  background-color: var(--color-accent-soft);
-  flex-shrink: 0;
-}
-
-.exploreLabel {
-  flex: 1;
-  line-height: 1.35;
-}
-
-.exploreArrow {
   color: var(--text-muted);
-  flex-shrink: 0;
 }
 
-.heroGrid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.8fr) minmax(300px, 1fr);
-  gap: 20px;
-  align-items: stretch;
-}
-
-.sideStack {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  min-width: 0;
-}
-
-.bottomGrid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(310px, 1fr);
-  gap: 20px;
-  align-items: start;
-}
-
-.bandPanel {
-  min-width: 0;
-  padding: 20px 0;
-  border-top: 1px solid var(--border-subtle);
-  border-bottom: 1px solid var(--border-subtle);
+/* Plant Selector & Metadata Strip */
+.selectorCard {
+  padding: 18px 20px;
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
-.sectionHeader {
+.selectorTop {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-subtle);
+  gap: 16px;
 }
 
-.sectionTitle {
-  font-family: var(--font-display);
-  font-size: 16px;
+.selectorField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 280px;
+  flex: 1 1 320px;
+  max-width: 480px;
+}
+
+.selectorLabel {
+  font-size: 12px;
   font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--text-primary);
-  margin-top: 2px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
 }
 
-.sectionSubtitle {
+.selectorSelect {
+  height: 40px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  outline: none;
+  cursor: pointer;
+}
+
+.selectorSelect:focus {
+  border-color: var(--amber-400);
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.16);
+}
+
+.plantIdentity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.plantNameHeading {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.plantIdBadge {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.specsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.specItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.specLabel {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.specValue {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* A. Plant Attention Banner */
+.attentionBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.toneDanger {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.toneWarning {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.toneInfo {
+  border-color: rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.toneSuccess {
+  border-color: rgba(16, 185, 129, 0.35);
+  background: rgba(16, 185, 129, 0.07);
+}
+
+.toneNeutral {
+  border-color: var(--border-default);
+  background: var(--bg-elevated);
+}
+
+.attentionMain {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: 1 1 420px;
+}
+
+.attentionIcon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--text-primary);
+}
+
+.attentionBody {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.attentionTopLine {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.attentionBadge {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+}
+
+.attentionTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.attentionDetail {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.secondaryTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.secondaryTag {
+  font-size: 11px;
+  color: var(--text-secondary);
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: rgba(15, 23, 42, 0.35);
+  border: 1px solid var(--border-subtle);
+}
+
+.partialErrorsBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.partialErrorPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-md);
+  font-size: 12px;
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+}
+
+/* B. 4 Key Performance Metrics */
+.kpiGrid4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+/* C. Chart Section */
+.chartNoticeBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-md);
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.chartWrap {
+  width: 100%;
+  height: 290px;
+}
+
+.chartEmptyBox {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  border: 1px dashed var(--border-default);
+}
+
+.chartEmptyTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.chartEmptyDesc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.chartEmptyActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tooltip {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+  min-width: 185px;
+}
+
+.tooltipTitle {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 6px;
+}
+
+.tooltipRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
   font-size: 12px;
   color: var(--text-secondary);
   margin-top: 2px;
 }
 
-.sectionLink {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--color-accent);
-  white-space: nowrap;
-}
-
-.sectionLink:hover {
-  color: var(--color-accent-bright);
-  text-decoration: underline;
-}
-
-.plantsGrid {
+/* D & E. Operations Grid */
+.opsGrid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  min-width: 0;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 20px;
+  align-items: start;
 }
 
-.alertsList {
+.leftColumn {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.panel {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.panelHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.panelTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.panelMeta {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.actionsList {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  min-width: 0;
 }
 
-@media (max-width: 1280px) {
-  .kpiRail5 {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .exploreList {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+.actionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
 }
 
-@media (max-width: 1120px) {
-  .welcomeCard,
-  .heroGrid,
-  .bottomGrid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.actionText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 220px;
+}
 
-  .featureGrid {
+.actionName {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.actionReason {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.snapshotGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.compactList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.compactRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+}
+
+.compactRowMain {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.compactRowValue {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.compactRowSub {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.compactEmpty {
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  border: 1px dashed var(--border-subtle);
+  font-size: 12px;
+  color: var(--text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.skeletonBand {
+  height: 92px;
+  border-radius: var(--radius-lg);
+}
+
+.skeletonChart {
+  height: 300px;
+  border-radius: var(--radius-lg);
+}
+
+@media (max-width: 1100px) {
+  .kpiGrid4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .opsGrid {
+    grid-template-columns: 1fr;
+  }
 }
 
-@media (max-width: 720px) {
-  .kpiRail5,
-  .featureGrid,
-  .exploreList,
-  .plantsGrid {
-    grid-template-columns: minmax(0, 1fr);
+@media (max-width: 680px) {
+  .kpiGrid4 {
+    grid-template-columns: 1fr;
+  }
+  .snapshotGrid {
+    grid-template-columns: 1fr;
   }
 }

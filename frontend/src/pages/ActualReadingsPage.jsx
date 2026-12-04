@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  CheckCircle2,
   Flame,
   GitCompareArrows,
   Loader2,
@@ -13,6 +14,7 @@ import {
   Thermometer,
   Trash2,
 } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Area,
   CartesianGrid,
@@ -35,6 +37,8 @@ import { StatusIndicator } from '../components/data-display/StatusIndicator';
 import { ConfirmDialog } from '../components/feedback/ConfirmDialog';
 import { ErrorState } from '../components/feedback/ErrorState';
 import { ReadingFormModal } from '../components/forms/ReadingFormModal';
+import { ModuleSubNav } from '../components/layout/ModuleSubNav';
+import { GENERATION_TABS } from '../components/layout/moduleTabs';
 import { PageHeader } from '../components/layout/PageHeader';
 import { useToast } from '../context/ToastContext';
 import { alignForecastsAndReadings } from '../utils/analytics';
@@ -82,38 +86,27 @@ function ReadingTooltip({ active, payload }) {
   );
 }
 
-function getComparisonBadge(compare) {
-  if (!compare) return { tone: 'neutral', label: 'Awaiting Check', boxClass: styles.verdictNeutral };
+function getReadingVerdictMeta(compare) {
+  if (!compare) {
+    return { tone: 'neutral', label: 'Awaiting Check', bannerClass: styles.verdictNeutral };
+  }
   if (!compare.daytime) {
-    return {
-      tone: 'neutral',
-      label: 'Low Irradiation · Skipped',
-      boxClass: styles.verdictNeutral,
-    };
+    return { tone: 'neutral', label: 'Low Irradiance · Skipped', bannerClass: styles.verdictNeutral };
   }
   if (!compare.deviation_detected) {
-    return {
-      tone: 'success',
-      label: 'Close to Prediction · Nominal',
-      boxClass: '',
-    };
+    return { tone: 'success', label: 'Close to Prediction · Nominal', bannerClass: '' };
   }
   if (compare.severity === 'high') {
-    return {
-      tone: 'danger',
-      label: 'High Deviation',
-      boxClass: styles.verdictDanger,
-    };
+    return { tone: 'danger', label: 'High Deviation', bannerClass: styles.verdictDanger };
   }
-  return {
-    tone: 'warning',
-    label: 'Moderate Deviation',
-    boxClass: styles.verdictWarning,
-  };
+  return { tone: 'warning', label: 'Moderate Deviation', bannerClass: styles.verdictWarning };
 }
 
 export function ActualReadingsPage() {
   const { addToast } = useToast();
+  const [searchParams] = useSearchParams();
+  const requestedPlantId = searchParams.get('plant_id') || '';
+  const requestedAction = searchParams.get('action') || '';
 
   const [plants, setPlants] = useState([]);
   const [readings, setReadings] = useState([]);
@@ -123,7 +116,7 @@ export function ActualReadingsPage() {
 
   // Filters & search
   const [searchQuery, setSearchQuery] = useState('');
-  const [plantFilter, setPlantFilter] = useState('all');
+  const [plantFilter, setPlantFilter] = useState(requestedPlantId || 'all');
   const [dateWindow, setDateWindow] = useState('7d');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
@@ -132,20 +125,56 @@ export function ActualReadingsPage() {
   const [pageSkip, setPageSkip] = useState(0);
   const pageSize = 25;
 
-  // Backend Prediction vs Actual Comparison state (/plants/{id}/compare)
-  const [comparePlantId, setComparePlantId] = useState('');
+  // Backend /compare comparison workflow state
+  const [comparePlantId, setComparePlantId] = useState(requestedPlantId);
   const [compareReadingId, setCompareReadingId] = useState('');
-  const [compareForecastId, setCompareForecastId] = useState('');
-  const [compareLoading, setCompareLoading] = useState(false);
-  const [compareError, setCompareError] = useState('');
   const [compareResult, setCompareResult] = useState(null);
+  const [compareLoading, setCompareLoading] = useState(false);
+  const [compareError, setCompareError] = useState(null);
+  const skipAutoCompareRef = useRef(false);
 
   // CRUD modals
-  const [modalOpen, setModalOpen] = useState(false);
+  const [modalOpen, setModalOpen] = useState(requestedAction === 'record');
   const [modalMode, setModalMode] = useState('create');
   const [editingReading, setEditingReading] = useState(null);
   const [deletingReading, setDeletingReading] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
+
+  const executeCompare = useCallback(
+    async (plantIdTarget, { reading_id, forecast_id, persistAlert = false } = {}) => {
+      if (!plantIdTarget) return;
+      setCompareLoading(true);
+      setCompareError(null);
+      try {
+        const res = persistAlert
+          ? await runComparison(plantIdTarget, {
+              reading_id: reading_id ? Number(reading_id) : undefined,
+              forecast_id: forecast_id ? Number(forecast_id) : undefined,
+              create_alert: true,
+            })
+          : await previewComparison(plantIdTarget, {
+              reading_id: reading_id ? Number(reading_id) : undefined,
+              forecast_id: forecast_id ? Number(forecast_id) : undefined,
+            });
+        setCompareResult(res);
+        if (persistAlert) {
+          addToast({
+            tone: res.alert_generated ? 'warning' : 'success',
+            title: res.alert_generated ? 'Deviation Alert Created' : 'Comparison Complete',
+            message: res.alert_generated
+              ? `Alert #${res.alert?.id ?? ''} logged for ${plantIdTarget}.`.trim()
+              : `${plantIdTarget}: audit completed cleanly.`,
+          });
+        }
+      } catch (err) {
+        setCompareResult(null);
+        setCompareError(err);
+      } finally {
+        setCompareLoading(false);
+      }
+    },
+    [addToast]
+  );
 
   const loadData = useCallback(
     async (force = false) => {
@@ -175,8 +204,10 @@ export function ActualReadingsPage() {
         setReadings(readingList);
         setForecasts(forecastList);
         setComparePlantId((prev) => {
-          if (plantFilter !== 'all') return plantFilter;
           if (prev && plantList.some((p) => p.plant_id === prev)) return prev;
+          if (requestedPlantId && plantList.some((p) => p.plant_id === requestedPlantId)) {
+            return requestedPlantId;
+          }
           return plantList[0]?.plant_id || '';
         });
         setPageSkip(0);
@@ -186,79 +217,25 @@ export function ActualReadingsPage() {
         setLoading(false);
       }
     },
-    [plantFilter, dateWindow, customStart, customEnd]
+    [plantFilter, dateWindow, customStart, customEnd, requestedPlantId]
   );
 
   useEffect(() => {
     loadData(false);
   }, [loadData]);
 
-  const executeCompare = useCallback(
-    async (
-      targetPlantId,
-      { persistAlert = false, readingIdOverride, forecastIdOverride } = {}
-    ) => {
-      if (!targetPlantId) return;
-      setCompareLoading(true);
-      setCompareError('');
-      try {
-        const readingParam =
-          readingIdOverride !== undefined
-            ? readingIdOverride
-            : compareReadingId
-            ? Number(compareReadingId)
-            : undefined;
-        const forecastParam =
-          forecastIdOverride !== undefined
-            ? forecastIdOverride
-            : compareForecastId
-            ? Number(compareForecastId)
-            : undefined;
-
-        const res = persistAlert
-          ? await runComparison(targetPlantId, {
-              reading_id: readingParam,
-              forecast_id: forecastParam,
-              create_alert: true,
-            })
-          : await previewComparison(targetPlantId, {
-              reading_id: readingParam,
-              forecast_id: forecastParam,
-            });
-
-        setCompareResult(res);
-
-        if (persistAlert) {
-          addToast({
-            tone: res.alert_generated ? 'warning' : 'success',
-            title: res.alert_generated ? 'Deviation Alert Saved' : 'Deviation Audit Complete',
-            message: res.reason,
-          });
-        }
-      } catch (err) {
-        setCompareResult(null);
-        setCompareError(
-          err?.message || 'Unable to run backend comparison for the selected plant/pair.'
-        );
-      } finally {
-        setCompareLoading(false);
-      }
-    },
-    [addToast, compareForecastId, compareReadingId]
-  );
-
-  // Automatically preview latest comparison when plant selection initializes/changes
   useEffect(() => {
     if (!comparePlantId) return;
-    setCompareReadingId('');
-    setCompareForecastId('');
+    if (skipAutoCompareRef.current) {
+      skipAutoCompareRef.current = false;
+      return;
+    }
     executeCompare(comparePlantId, {
-      readingIdOverride: undefined,
-      forecastIdOverride: undefined,
+      reading_id: undefined,
+      forecast_id: undefined,
+      persistAlert: false,
     });
-    // Only auto-trigger on plant change
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [comparePlantId]);
+  }, [comparePlantId, executeCompare]);
 
   const filteredReadings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -327,16 +304,6 @@ export function ActualReadingsPage() {
       }));
   }, [filteredReadings]);
 
-  const plantReadingsForCompare = useMemo(
-    () => readings.filter((r) => r.plant_id === comparePlantId),
-    [readings, comparePlantId]
-  );
-
-  const plantForecastsForCompare = useMemo(
-    () => forecasts.filter((f) => f.plant_id === comparePlantId),
-    [forecasts, comparePlantId]
-  );
-
   const pagedRows = useMemo(
     () => filteredReadings.slice(pageSkip, pageSkip + pageSize),
     [filteredReadings, pageSkip]
@@ -364,8 +331,6 @@ export function ActualReadingsPage() {
       setDeleteLoading(false);
     }
   };
-
-  const verdict = getComparisonBadge(compareResult);
 
   const columns = [
     { key: 'id', label: 'ID', mono: true },
@@ -431,11 +396,15 @@ export function ActualReadingsPage() {
             title="Compare this reading against forecast"
             aria-label={`Compare reading ${row.id}`}
             onClick={() => {
-              setComparePlantId(row.plant_id);
+              if (row.plant_id !== comparePlantId) {
+                skipAutoCompareRef.current = true;
+                setComparePlantId(row.plant_id);
+              }
               setCompareReadingId(String(row.id));
               executeCompare(row.plant_id, {
-                readingIdOverride: row.id,
-                forecastIdOverride: undefined,
+                reading_id: row.id,
+                forecast_id: undefined,
+                persistAlert: false,
               });
             }}
           >
@@ -475,11 +444,15 @@ export function ActualReadingsPage() {
   return (
     <div className={styles.root}>
       <PageHeader
-        eyebrow="SECTOR 04 · ACTUAL TELEMETRY & COMPARISON"
-        title="Actual SCADA Readings"
-        subtitle="Log measured solar generation readings and evaluate live performance against saved forecasts using backend deviation rules."
+        breadcrumb="GENERATION · ACTUAL READINGS"
+        title="Actual Readings"
+        subtitle="Record, filter, edit, and verify measured solar generation readings alongside irradiance and temperature values."
         actions={
           <>
+            <Link to="/comparison" className="btn btn-secondary btn-sm">
+              <GitCompareArrows size={14} />
+              <span>Compare Performance</span>
+            </Link>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -505,6 +478,8 @@ export function ActualReadingsPage() {
           </>
         }
       />
+
+      <ModuleSubNav label="Generation sections" items={GENERATION_TABS} />
 
       {/* Summary Statistics (Derived Strictly From Filtered Readings) */}
       <section className="grid-kpis" aria-label="Telemetry summary">
@@ -555,189 +530,173 @@ export function ActualReadingsPage() {
         />
       </section>
 
-      {/* Prediction vs Actual Performance Comparison Workbench */}
-      <section className={styles.comparePanel} aria-label="Prediction vs Actual Comparison">
-        <div className={styles.compareHeader}>
-          <div>
-            <span className="eyebrow">BACKEND DEVIATION ENGINE (/compare)</span>
-            <h2 className={styles.compareTitle}>Prediction vs Actual Comparison</h2>
-            <p className={styles.compareSub}>
-              Evaluated with FastAPI capacity-scaled 6×MAD &amp; relative thresholds — zero
-              client-invented limits
-            </p>
+      {/* Backend Performance Comparison & Deviation Check */}
+      {plants.length > 0 ? (
+        <section className={styles.comparePanel} aria-label="Backend forecast comparison">
+          <div className={styles.compareHeader}>
+            <div>
+              <h2 className={styles.compareTitle}>Prediction vs. Actual Verification</h2>
+              <p className={styles.compareSub}>
+                Real-time backend comparison checking recorded output against saved forecast thresholds
+              </p>
+            </div>
+            <div className={styles.compareControls}>
+              <div className={styles.ctrlGroup}>
+                <label htmlFor="rd-cmp-plant" className={styles.ctrlLabel}>
+                  Plant
+                </label>
+                <select
+                  id="rd-cmp-plant"
+                  className="select-field"
+                  value={comparePlantId}
+                  onChange={(e) => {
+                    setComparePlantId(e.target.value);
+                    setCompareReadingId('');
+                  }}
+                >
+                  {plants.map((p) => (
+                    <option key={p.plant_id} value={p.plant_id}>
+                      {p.plant_id} — {p.plant_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={!comparePlantId || compareLoading}
+                onClick={() =>
+                  executeCompare(comparePlantId, {
+                    reading_id: compareReadingId ? Number(compareReadingId) : undefined,
+                    forecast_id: undefined,
+                    persistAlert: false,
+                  })
+                }
+              >
+                {compareLoading ? (
+                  <Loader2 size={14} className="spin" />
+                ) : (
+                  <GitCompareArrows size={14} />
+                )}
+                <span>Check Latest</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!comparePlantId || compareLoading}
+                onClick={() =>
+                  executeCompare(comparePlantId, {
+                    reading_id: compareReadingId ? Number(compareReadingId) : undefined,
+                    forecast_id: undefined,
+                    persistAlert: true,
+                  })
+                }
+              >
+                <ShieldAlert size={14} />
+                <span>Audit &amp; Flag Alert</span>
+              </button>
+            </div>
           </div>
 
-          <div className={styles.compareControls}>
-            <div className={styles.ctrlGroup}>
-              <label htmlFor="cmp-plant" className={styles.ctrlLabel}>
-                Plant
-              </label>
-              <select
-                id="cmp-plant"
-                className={`select-field ${styles.filterSelect}`}
-                value={comparePlantId}
-                onChange={(e) => setComparePlantId(e.target.value)}
-              >
-                {plants.length === 0 ? <option value="">No plants</option> : null}
-                {plants.map((p) => (
-                  <option key={p.plant_id} value={p.plant_id}>
-                    {p.plant_id} — {p.plant_name}
-                  </option>
-                ))}
-              </select>
+          {compareError ? (
+            <div className={`${styles.verdictBanner} ${styles.verdictNeutral}`}>
+              <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                {compareError?.message ||
+                  'Comparison check requires both a saved forecast and an actual reading.'}
+              </span>
             </div>
+          ) : compareResult ? (
+            (() => {
+              const verdict = getReadingVerdictMeta(compareResult);
+              return (
+                <>
+                  <div className={styles.compareGrid}>
+                    <div className={styles.compareCell}>
+                      <span className={styles.compareCellLabel}>Predicted Power</span>
+                      <span className={styles.compareCellVal} style={{ color: 'var(--color-predicted)' }}>
+                        {Number(compareResult.predicted_power_kw).toLocaleString(undefined, {
+                          maximumFractionDigits: 2,
+                        })}{' '}
+                        kW
+                      </span>
+                      <span className={styles.compareCellMeta}>
+                        Forecast #{compareResult.forecast_id ?? '—'}
+                      </span>
+                    </div>
 
-            <div className={styles.ctrlGroup}>
-              <label htmlFor="cmp-reading" className={styles.ctrlLabel}>
-                Reading Pair
-              </label>
-              <select
-                id="cmp-reading"
-                className={`select-field ${styles.filterSelect}`}
-                value={compareReadingId}
-                onChange={(e) => setCompareReadingId(e.target.value)}
-              >
-                <option value="">Latest Reading</option>
-                {plantReadingsForCompare.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    #{r.id} · {Number(r.actual_power_kw).toFixed(0)} kW ({formatTimestamp(r.timestamp)})
-                  </option>
-                ))}
-              </select>
-            </div>
+                    <div className={styles.compareCell}>
+                      <span className={styles.compareCellLabel}>Actual Power</span>
+                      <span className={styles.compareCellVal} style={{ color: 'var(--color-accent)' }}>
+                        {Number(compareResult.actual_power_kw).toLocaleString(undefined, {
+                          maximumFractionDigits: 2,
+                        })}{' '}
+                        kW
+                      </span>
+                      <span className={styles.compareCellMeta}>
+                        Reading #{compareResult.reading_id ?? '—'}
+                      </span>
+                    </div>
 
-            <div className={styles.ctrlGroup}>
-              <label htmlFor="cmp-forecast" className={styles.ctrlLabel}>
-                Forecast Pair
-              </label>
-              <select
-                id="cmp-forecast"
-                className={`select-field ${styles.filterSelect}`}
-                value={compareForecastId}
-                onChange={(e) => setCompareForecastId(e.target.value)}
-              >
-                <option value="">Latest Forecast</option>
-                {plantForecastsForCompare.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    #{f.id} · {Number(f.predicted_power_kw).toFixed(0)} kW ({formatTimestamp(f.forecast_timestamp)})
-                  </option>
-                ))}
-              </select>
-            </div>
+                    <div className={styles.compareCell}>
+                      <span className={styles.compareCellLabel}>Residual</span>
+                      <span className={styles.compareCellVal}>
+                        {compareResult.residual_kw >= 0 ? '+' : ''}
+                        {Number(compareResult.residual_kw).toLocaleString(undefined, {
+                          maximumFractionDigits: 2,
+                        })}{' '}
+                        kW
+                      </span>
+                      <span className={styles.compareCellMeta}>
+                        Backend Threshold: {Number(compareResult.threshold_kw).toLocaleString()} kW
+                      </span>
+                    </div>
 
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={!comparePlantId || compareLoading}
-              onClick={() => executeCompare(comparePlantId, { persistAlert: false })}
-            >
-              {compareLoading ? <Loader2 size={13} className="spin" /> : <GitCompareArrows size={13} />}
-              <span>Compare Latest Pair</span>
-            </button>
+                    <div className={styles.compareCell}>
+                      <span className={styles.compareCellLabel}>Deviation</span>
+                      <span className={styles.compareCellVal}>
+                        {compareResult.deviation_percent !== null &&
+                        compareResult.deviation_percent !== undefined
+                          ? `${compareResult.deviation_percent}%`
+                          : '—'}
+                      </span>
+                      <span className={styles.compareCellMeta}>
+                        Irradiance: {Number(compareResult.irradiation).toFixed(2)} kW/m²
+                      </span>
+                    </div>
 
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={!comparePlantId || compareLoading}
-              onClick={() => executeCompare(comparePlantId, { persistAlert: true })}
-            >
-              <ShieldAlert size={13} />
-              <span>Audit &amp; Flag Alert</span>
-            </button>
-          </div>
-        </div>
+                    <div className={styles.compareCell}>
+                      <span className={styles.compareCellLabel}>Status</span>
+                      <div style={{ marginTop: 2 }}>
+                        <StatusIndicator tone={verdict.tone} label={verdict.label} />
+                      </div>
+                      <span className={styles.compareCellMeta}>
+                        {compareResult.severity
+                          ? `Severity: ${compareResult.severity}`
+                          : 'Within threshold'}
+                      </span>
+                    </div>
+                  </div>
 
-        {compareError ? (
-          <div className="mono" style={{ fontSize: 12, color: 'var(--text-secondary)' }} role="status">
-            {compareError}
-          </div>
-        ) : compareResult ? (
-          <>
-            <div className={styles.compareGrid}>
-              <div className={styles.compareCell}>
-                <span className={styles.compareCellLabel}>Predicted Power</span>
-                <span className={styles.compareCellVal} style={{ color: 'var(--color-predicted)' }}>
-                  {Number(compareResult.predicted_power_kw).toLocaleString(undefined, {
-                    maximumFractionDigits: 2,
-                  })}{' '}
-                  <span style={{ fontSize: 12 }}>kW</span>
-                </span>
-                <span className={styles.compareCellMeta}>
-                  Forecast #{compareResult.forecast_id}
-                </span>
-              </div>
-
-              <div className={styles.compareCell}>
-                <span className={styles.compareCellLabel}>Actual Power</span>
-                <span className={styles.compareCellVal} style={{ color: 'var(--color-accent)' }}>
-                  {Number(compareResult.actual_power_kw).toLocaleString(undefined, {
-                    maximumFractionDigits: 2,
-                  })}{' '}
-                  <span style={{ fontSize: 12 }}>kW</span>
-                </span>
-                <span className={styles.compareCellMeta}>
-                  Reading #{compareResult.reading_id}
-                </span>
-              </div>
-
-              <div className={styles.compareCell}>
-                <span className={styles.compareCellLabel}>Difference (Actual − Pred)</span>
-                <span className={styles.compareCellVal}>
-                  {compareResult.residual_kw >= 0 ? '+' : ''}
-                  {Number(compareResult.residual_kw).toLocaleString(undefined, {
-                    maximumFractionDigits: 2,
-                  })}{' '}
-                  <span style={{ fontSize: 12 }}>kW</span>
-                </span>
-                <span className={styles.compareCellMeta}>
-                  |Δ| = {compareResult.deviation_kw} kW
-                </span>
-              </div>
-
-              <div className={styles.compareCell}>
-                <span className={styles.compareCellLabel}>Deviation Percentage</span>
-                <span className={styles.compareCellVal}>
-                  {compareResult.deviation_percent !== null &&
-                  compareResult.deviation_percent !== undefined
-                    ? `${compareResult.deviation_percent}%`
-                    : '—'}
-                </span>
-                <span className={styles.compareCellMeta}>
-                  Backend Threshold: {compareResult.threshold_kw} kW
-                </span>
-              </div>
-
-              <div className={styles.compareCell}>
-                <span className={styles.compareCellLabel}>Daytime Irradiance</span>
-                <span className={styles.compareCellVal}>
-                  {Number(compareResult.irradiation).toFixed(2)}{' '}
-                  <span style={{ fontSize: 12 }}>kW/m²</span>
-                </span>
-                <span className={styles.compareCellMeta}>
-                  {compareResult.daytime ? 'Daytime active (>0.05)' : 'Below daytime cutoff'}
-                </span>
-              </div>
-            </div>
-
-            <div className={`${styles.verdictBanner} ${verdict.boxClass}`}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <StatusIndicator tone={verdict.tone} label={verdict.label} />
-                <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-primary)' }}>
-                  {compareResult.reason}
-                </span>
-              </div>
-              {compareResult.alert_generated ? (
-                <StatusIndicator tone="warning" label={`Alert #${compareResult.alert?.id} Created`} />
-              ) : null}
-            </div>
-          </>
-        ) : (
-          <p className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            Select a plant and click <strong>Compare Latest Pair</strong> to evaluate the latest
-            reading against saved ML forecasts.
-          </p>
-        )}
-      </section>
+                  <div className={`${styles.verdictBanner} ${verdict.bannerClass}`}>
+                    <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-primary)' }}>
+                      {compareResult.reason}
+                    </span>
+                    {compareResult.alert_generated && compareResult.alert?.id ? (
+                      <Link
+                        to={`/alerts?plant_id=${encodeURIComponent(comparePlantId)}`}
+                        className="btn btn-secondary btn-sm"
+                      >
+                        <CheckCircle2 size={13} />
+                        <span>Alert #{compareResult.alert.id} Created</span>
+                      </Link>
+                    ) : null}
+                  </div>
+                </>
+              );
+            })()
+          ) : null}
+        </section>
+      ) : null}
 
       {/* Prediction vs Actual Comparison & Telemetry Correlation Chart */}
       <ChartCard
@@ -1030,7 +989,7 @@ export function ActualReadingsPage() {
         mode={modalMode}
         initialReading={editingReading}
         plants={plants}
-        defaultPlantId={plantFilter !== 'all' ? plantFilter : comparePlantId || plants[0]?.plant_id}
+        defaultPlantId={plantFilter !== 'all' ? plantFilter : plants[0]?.plant_id}
         onClose={() => setModalOpen(false)}
         onSuccess={async (saved, m) => {
           addToast({
@@ -1038,10 +997,21 @@ export function ActualReadingsPage() {
             title: m === 'edit' ? 'Reading Updated' : 'Reading Saved',
             message: `${saved.plant_id}: ${Number(saved.actual_power_kw).toFixed(1)} kW (${saved.source})`,
           });
-          setComparePlantId(saved.plant_id);
-          setCompareReadingId(String(saved.id));
+          if (saved?.plant_id && saved.plant_id !== comparePlantId) {
+            skipAutoCompareRef.current = true;
+            setComparePlantId(saved.plant_id);
+          }
+          if (saved?.id) {
+            setCompareReadingId(String(saved.id));
+          }
           await loadData(true);
-          executeCompare(saved.plant_id, { readingIdOverride: saved.id });
+          if (saved?.plant_id) {
+            await executeCompare(saved.plant_id, {
+              reading_id: saved.id,
+              forecast_id: undefined,
+              persistAlert: false,
+            });
+          }
         }}
       />
 

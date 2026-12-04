@@ -4,11 +4,13 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { clearApiCache } from '../api/cache';
 import { apiClient, DEFAULT_API_BASE_URL } from '../api/client';
+import { reportProtectedAuthError, reportProtectedAuthSuccess } from '../api/connectionState';
 import * as alertsApi from '../api/alertsApi';
 import * as deviationsApi from '../api/deviationsApi';
 import * as forecastsApi from '../api/forecastsApi';
 import * as plantsApi from '../api/plantsApi';
 import * as readingsApi from '../api/readingsApi';
+import * as suitabilityApi from '../api/suitabilityApi';
 import * as systemApi from '../api/systemApi';
 import * as weatherApi from '../api/weatherApi';
 import { App } from '../app/App';
@@ -35,13 +37,13 @@ beforeAll(() => {
   };
 });
 
-describe('Direct Dashboard Entry & Observatory Shell (No Login)', () => {
+describe('Direct Dashboard Entry & 6-Module Navigation Shell (No Login)', () => {
   afterEach(() => {
     clearApiCache();
     vi.restoreAllMocks();
   });
 
-  it('opens Energy Overview directly at /, redirects /signin to /, checks /health, and navigates CommandNav + CommandPalette', async () => {
+  it('opens Energy Overview directly at /, redirects /signin to /, checks /health, and navigates the 6 modules + subtabs', async () => {
     clearApiCache();
     const healthSpy = vi.spyOn(systemApi, 'getSystemHealth').mockResolvedValue(FIXTURE_HEALTH);
     vi.spyOn(systemApi, 'getApiRoot').mockResolvedValue({ version: '1.0.0' });
@@ -49,10 +51,16 @@ describe('Direct Dashboard Entry & Observatory Shell (No Login)', () => {
     vi.spyOn(forecastsApi, 'fetchAllForecastsInRange').mockResolvedValue(FIXTURE_FORECASTS);
     vi.spyOn(forecastsApi, 'getForecast').mockResolvedValue(FIXTURE_FORECASTS[0]);
     vi.spyOn(readingsApi, 'fetchAllReadingsInRange').mockResolvedValue(FIXTURE_READINGS);
+    vi.spyOn(readingsApi, 'listReadings').mockResolvedValue(FIXTURE_READINGS);
     vi.spyOn(readingsApi, 'getReading').mockResolvedValue(FIXTURE_READINGS[0]);
     vi.spyOn(alertsApi, 'listAlerts').mockResolvedValue(FIXTURE_ALERTS);
     vi.spyOn(deviationsApi, 'previewComparison').mockResolvedValue(FIXTURE_COMPARE);
     vi.spyOn(weatherApi, 'getPlantWeather').mockResolvedValue(FIXTURE_WEATHER_BY_PLANT.TEJAS001);
+    vi.spyOn(suitabilityApi, 'getSuitabilityRegions').mockResolvedValue({
+      country: 'India',
+      states: ['Telangana'],
+      districts_by_state: { Telangana: ['Hyderabad'] },
+    });
 
     expect(DEFAULT_API_BASE_URL).toBe('http://localhost:8000');
     expect(apiClient.defaults.headers.common?.Authorization).toBeUndefined();
@@ -62,7 +70,7 @@ describe('Direct Dashboard Entry & Observatory Shell (No Login)', () => {
     render(<App />);
 
     expect(
-      await screen.findByRole('heading', { name: 'Energy Overview' }, { timeout: 8000 })
+      await screen.findByRole('heading', { name: 'Solar Plant Operations Centre' }, { timeout: 8000 })
     ).toBeInTheDocument();
     expect(window.location.pathname).toBe('/');
     expect(screen.queryByLabelText(/API Username/i)).not.toBeInTheDocument();
@@ -70,28 +78,37 @@ describe('Direct Dashboard Entry & Observatory Shell (No Login)', () => {
     expect(screen.queryByRole('button', { name: /Sign Out/i })).not.toBeInTheDocument();
     expect(healthSpy).toHaveBeenCalled();
 
+    // Persistent backend status indicator is visible in header without navigating away
+    expect(await screen.findByText('Backend Connected')).toBeInTheDocument();
+
     // CommandPalette open & close
     fireEvent.click(screen.getByRole('button', { name: 'Open command search' }));
     expect(await screen.findByRole('dialog', { name: 'Command palette' })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument();
 
-    // Navigate through every primary CommandNav route
+    // Primary nav has strictly 6 understandable modules and NO Settings button
+    const navRail = screen.getByLabelText('Primary navigation');
+    expect(within(navRail).getAllByRole('link')).toHaveLength(6);
+    expect(within(navRail).queryByRole('link', { name: /Settings/i })).not.toBeInTheDocument();
+
     const routes = [
-      { link: /Plants/i, heading: 'Solar Plants', path: '/plants' },
+      { link: /Solar Plants/i, heading: 'Solar Plants', path: '/plants' },
+      { link: /Generation/i, heading: 'Historical Generation', path: '/historical' },
+      { link: /Forecasts/i, heading: 'Future Prediction & Forecasts', path: '/forecasts' },
       {
-        link: /Future Prediction & Forecasts/i,
-        heading: 'Future Prediction & Forecasts',
-        path: '/forecasts',
+        link: /Site Suitability/i,
+        heading: 'Solar Site Suitability & Recommendations',
+        path: '/site-suitability',
       },
-      { link: /Readings/i, heading: 'Actual SCADA Readings', path: '/readings' },
-      { link: /Analytics/i, heading: 'Accuracy & Deviation Analytics', path: '/analytics' },
-      { link: /Alerts/i, heading: 'Deviation Alerts & Incidents', path: '/alerts' },
-      { link: /Settings/i, heading: 'Settings & Diagnostics', path: '/settings' },
-      { link: /Overview/i, heading: 'Energy Overview', path: '/' },
+      {
+        link: /Monitoring & Analytics/i,
+        heading: 'Deviation Alerts & Incidents',
+        path: '/alerts',
+      },
+      { link: /Overview/i, heading: 'Solar Plant Operations Centre', path: '/' },
     ];
 
-    const navRail = screen.getByLabelText('Primary navigation');
     for (const item of routes) {
       fireEvent.click(within(navRail).getByRole('link', { name: item.link }));
       expect(
@@ -99,6 +116,32 @@ describe('Direct Dashboard Entry & Observatory Shell (No Login)', () => {
       ).toBeInTheDocument();
       expect(window.location.pathname).toBe(item.path);
     }
+
+    // Subtabs under Generation (/historical -> /readings)
+    fireEvent.click(within(navRail).getByRole('link', { name: /Generation/i }));
+    const genSubNav = await screen.findByRole('navigation', { name: 'Generation sections' });
+    fireEvent.click(within(genSubNav).getByRole('link', { name: 'Actual Readings' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Actual Readings' }, { timeout: 8000 })
+    ).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/readings');
+
+    // Subtabs under Monitoring & Analytics (/alerts -> /comparison -> /analytics)
+    fireEvent.click(within(navRail).getByRole('link', { name: /Monitoring & Analytics/i }));
+    const monSubNav = await screen.findByRole('navigation', {
+      name: 'Monitoring and Analytics sections',
+    });
+    fireEvent.click(within(monSubNav).getByRole('link', { name: 'Comparison' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Prediction vs. Actual Comparison' }, { timeout: 8000 })
+    ).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/comparison');
+
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Monitoring and Analytics sections' })).getByRole('link', { name: 'Analytics' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Accuracy & Deviation Analytics' }, { timeout: 8000 })
+    ).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/analytics');
 
     // Theme toggle (dark default -> light)
     expect(document.documentElement.dataset.theme).toBe('dark');
@@ -109,7 +152,12 @@ describe('Direct Dashboard Entry & Observatory Shell (No Login)', () => {
   }, 25000);
 });
 
-describe('Reusable UI primitives', () => {
+describe('Reusable UI primitives & Real Backend Connection Indicator', () => {
+  afterEach(() => {
+    clearApiCache();
+    vi.restoreAllMocks();
+  });
+
   it('renders StatCard, DataTable, and ConfirmDialog interactions', () => {
     const onConfirm = vi.fn();
     const onCancel = vi.fn();
@@ -142,7 +190,7 @@ describe('Reusable UI primitives', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
-  it('displays LINK OK in CommandNav under StrictMode without duplicate /health calls, and shows API OFFLINE on real errors', async () => {
+  it('displays Connecting..., Backend Connected without duplicate /health calls, Backend Disconnected with Retry, and Authentication Required', async () => {
     clearApiCache();
     let resolveHealth;
     const getSpy = vi.spyOn(apiClient, 'get').mockImplementation(
@@ -162,19 +210,51 @@ describe('Reusable UI primitives', () => {
       </StrictMode>
     );
 
-    expect(screen.getAllByText('LINKING').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Connecting...')).toBeInTheDocument();
     await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(1));
 
     resolveHealth({ data: FIXTURE_HEALTH });
-    expect(await screen.findByText('LINK OK')).toBeInTheDocument();
+    expect(await screen.findByText('Backend Connected')).toBeInTheDocument();
     expect(getSpy).toHaveBeenCalledTimes(1);
+
+    // Popover shows honest database status & last checked time
+    fireEvent.click(screen.getByRole('button', { name: /Backend status:/i }));
+    const detailsDialog = await screen.findByRole('dialog', {
+      name: 'Backend connection status details',
+    });
+    expect(within(detailsDialog).getByText('Database Connected')).toBeInTheDocument();
+    expect(
+      within(detailsDialog).getByText(
+        (_, element) =>
+          element?.tagName === 'P' &&
+          /The public \/health check confirms API server reachability\. Data operations independently verify authentication and database queries\./i.test(
+            element.textContent || ''
+          )
+      )
+    ).toBeInTheDocument();
+
+    // Protected 401 updates indicator to Authentication Required, then clears on success
+    reportProtectedAuthError();
+    expect(
+      await screen.findByRole('button', { name: /Backend status: Authentication Required/i })
+    ).toBeInTheDocument();
+    expect(within(detailsDialog).getByText('Authentication Required')).toBeInTheDocument();
+
+    reportProtectedAuthSuccess();
+    expect(
+      await screen.findByRole('button', { name: /Backend status: Backend Connected/i })
+    ).toBeInTheDocument();
+    expect(within(detailsDialog).getByText('Backend Connected')).toBeInTheDocument();
+
     view.unmount();
 
-    // Genuine /health failure displays API OFFLINE, then recovers to LINK OK on force refresh
+    // Real /health failure displays Backend Disconnected and Retry button recovers
     clearApiCache();
     getSpy
       .mockRejectedValueOnce(new Error('Network Error'))
-      .mockResolvedValueOnce({ data: FIXTURE_HEALTH });
+      .mockResolvedValueOnce({
+        data: { ...FIXTURE_HEALTH, database: { connected: false, message: 'DB unreachable' } },
+      });
 
     render(
       <SettingsProvider>
@@ -184,10 +264,16 @@ describe('Reusable UI primitives', () => {
       </SettingsProvider>
     );
 
-    expect(await screen.findByText('API OFFLINE')).toBeInTheDocument();
-    await systemApi.getSystemHealth(undefined, { force: true });
-    expect(await screen.findByText('LINK OK')).toBeInTheDocument();
+    expect(await screen.findByText('Backend Disconnected')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Retry backend connection/i }));
+    expect(await screen.findByText('Backend Connected')).toBeInTheDocument();
 
-    vi.restoreAllMocks();
+    // When /health returns database.connected: false, popover never falsely displays Database Connected
+    fireEvent.click(screen.getByRole('button', { name: /Backend status:/i }));
+    const degradedDialog = await screen.findByRole('dialog', {
+      name: 'Backend connection status details',
+    });
+    expect(within(degradedDialog).getByText('Database Disconnected')).toBeInTheDocument();
+    expect(within(degradedDialog).queryByText('Database Connected')).not.toBeInTheDocument();
   });
 });

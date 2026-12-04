@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { clearApiCache } from '../api/cache';
 import * as deviationsApi from '../api/deviationsApi';
 import * as forecastsApi from '../api/forecastsApi';
 import * as plantsApi from '../api/plantsApi';
@@ -38,6 +39,11 @@ function renderReadings() {
 }
 
 describe('Phase 8 — Actual Readings & Performance workflow', () => {
+  afterEach(() => {
+    clearApiCache();
+    vi.restoreAllMocks();
+  });
+
   it('validates ReadingCreate schema, logs a reading, and auto-compares against saved forecast', async () => {
     const currentReadings = [...FIXTURE_READINGS];
     vi.spyOn(plantsApi, 'listPlants').mockResolvedValue(FIXTURE_PLANTS);

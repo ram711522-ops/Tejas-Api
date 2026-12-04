@@ -18,15 +18,15 @@ function cleanParams(params = {}) {
   return cleaned;
 }
 
-export async function listForecasts(params = {}, signal, { force = false } = {}) {
+export async function listForecasts(params = {}, _signal, { force = false } = {}) {
   const query = cleanParams(params);
   const cacheKey = `forecasts:list:${JSON.stringify(query)}`;
   return cachedRequest(
     cacheKey,
     async () => {
+      // Do not bind shared cached reads to a single mount's AbortSignal.
       const { data } = await apiClient.get('/forecasts', {
         params: query,
-        signal,
       });
       return validateForecastListResponse(data);
     },

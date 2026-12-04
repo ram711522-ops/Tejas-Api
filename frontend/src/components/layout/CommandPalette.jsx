@@ -8,24 +8,24 @@ import {
   CalendarDays,
   Compass,
   Cpu,
+  GitCompareArrows,
   LayoutDashboard,
   Search,
-  Settings,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { listPlants } from '../../api/plantsApi';
 import styles from './CommandPalette.module.css';
 
 const STATIC_COMMANDS = [
-  { id: 'overview', label: 'Overview', sub: 'Overall solar fleet dashboard & demonstration hub', to: '/', icon: LayoutDashboard },
-  { id: 'plants', label: 'Solar Plants', sub: 'Register, edit, delete and manage multiple plants', to: '/plants', icon: Cpu },
-  { id: 'historical', label: 'Historical Generation', sub: 'Select a plant and date to analyse hourly generation', to: '/historical', icon: CalendarDays },
-  { id: 'forecasts', label: 'Future Prediction & Forecasts', sub: 'Generate future weather-driven predictions and manage saved forecast history', to: '/forecasts', icon: CalendarClock },
-  { id: 'readings', label: 'Actual Readings', sub: 'Record and analyse actual electricity generation', to: '/readings', icon: Activity },
-  { id: 'alerts', label: 'Comparison & Alerts', sub: 'Compare predicted vs actual output and monitor deviations', to: '/alerts', icon: AlertTriangle },
-  { id: 'analytics', label: 'Analytics', sub: 'View plant-wise and fleet-level performance', to: '/analytics', icon: BarChart3 },
+  { id: 'overview', label: 'Overview', sub: 'Overall fleet solar summary & live status', to: '/', icon: LayoutDashboard },
+  { id: 'plants', label: 'Solar Plants', sub: 'Add, edit, delete and inspect registered plants', to: '/plants', icon: Cpu },
+  { id: 'historical', label: 'Historical Generation', sub: 'Select a plant and date to view hourly generation', to: '/historical', icon: CalendarDays },
+  { id: 'readings', label: 'Actual Readings', sub: 'Record, filter and manage measured plant readings', to: '/readings', icon: Activity },
+  { id: 'forecasts', label: 'Forecasts', sub: 'Generate future solar predictions and manage saved forecasts', to: '/forecasts', icon: CalendarClock },
   { id: 'site-suitability', label: 'Solar Site Suitability & Recommendations', sub: 'Screen Indian states and districts for potential solar plant locations', to: '/site-suitability', icon: Compass },
-  { id: 'settings', label: 'Settings', sub: 'Backend connectivity, system health and preferences', to: '/settings', icon: Settings },
+  { id: 'alerts', label: 'Monitoring Alerts', sub: 'Review, acknowledge and resolve operational deviation alerts', to: '/alerts', icon: AlertTriangle },
+  { id: 'comparison', label: 'Prediction vs Actual Comparison', sub: 'Compare saved forecasts against actual plant readings', to: '/comparison', icon: GitCompareArrows },
+  { id: 'analytics', label: 'Analytics', sub: 'View fleet performance, forecast accuracy and weather correlation', to: '/analytics', icon: BarChart3 },
 ];
 
 export function CommandPalette({ open, onClose }) {
@@ -99,7 +99,7 @@ export function CommandPalette({ open, onClose }) {
             autoFocus
             type="text"
             className={styles.input}
-            placeholder="Jump to route or plant ID..."
+            placeholder="Search page or solar plant..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -109,7 +109,7 @@ export function CommandPalette({ open, onClose }) {
         <div className={styles.list}>
           {results.routes.length > 0 ? (
             <>
-              <div className={styles.groupLabel}>Observatory Views</div>
+              <div className={styles.groupLabel}>Platform Views</div>
               {results.routes.map((cmd) => {
                 const Icon = cmd.icon;
                 return (

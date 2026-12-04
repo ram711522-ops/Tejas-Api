@@ -155,7 +155,7 @@ export function PlantCard({
           </div>
 
           <Link to={`/plants/${encodeURIComponent(plant.plant_id)}`} className={styles.inspectLink}>
-            <span>Inspect Details</span>
+            <span>View Details</span>
             <ArrowRight size={13} />
           </Link>
         </div>

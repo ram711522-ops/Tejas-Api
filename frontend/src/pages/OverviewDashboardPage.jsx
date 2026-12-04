@@ -1,679 +1,765 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
   Activity,
   AlertTriangle,
   ArrowRight,
-  CalendarClock,
-  CalendarDays,
-  Compass,
-  Cpu,
+  CheckCircle2,
   Gauge,
-  GitCompareArrows,
+  Info,
   RefreshCw,
-  ShieldAlert,
-  Sparkles,
   Sun,
+  WifiOff,
   Zap,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { getPlantWeather } from '../api/weatherApi';
-import { AlertCard } from '../components/alerts/AlertCard';
-import { PowerGenerationChart } from '../components/charts/PowerGenerationChart';
+import {
+  Area,
+  CartesianGrid,
+  ComposedChart,
+  Legend,
+  Line,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { ChartCard } from '../components/charts/ChartCard';
 import { ActivityFeed } from '../components/dashboard/ActivityFeed';
-import { PredictionPerformanceCard } from '../components/dashboard/PredictionPerformanceCard';
-import { SolarObservatoryHero } from '../components/dashboard/SolarObservatoryHero';
-import { WeatherPanel } from '../components/dashboard/WeatherPanel';
-import { PlantCard } from '../components/data-display/PlantCard';
 import { StatCard } from '../components/data-display/StatCard';
 import { StatusIndicator } from '../components/data-display/StatusIndicator';
 import { EmptyState } from '../components/feedback/EmptyState';
 import { ErrorState } from '../components/feedback/ErrorState';
-import { LoadingState } from '../components/feedback/LoadingState';
 import { PageHeader } from '../components/layout/PageHeader';
-import { useSettings } from '../context/SettingsContext';
 import { useDashboardData } from '../hooks/useDashboardData';
-import { usePolling } from '../hooks/usePolling';
 import { formatTimestamp } from '../utils/date';
-import { buildActivityEvents, deriveDashboardSummary } from '../utils/dashboardSelectors';
+import {
+  PLANT_STATUS_TONE,
+  buildPlantComparisonSeries,
+  buildPlantOperationalActivity,
+  computeCapacityUtilizationPercent,
+  derivePlantAttention,
+  derivePlantStatus,
+  deriveRecommendedActions,
+  integrateTodayEnergyKwh,
+} from '../utils/dashboardSelectors';
 import styles from './OverviewDashboardPage.module.css';
 
-const DATE_WINDOWS = [
-  { key: '24h', label: '24H' },
-  { key: '7d', label: '7D' },
-  { key: '30d', label: '30D' },
-];
+const ATTENTION_TONE_CLASS = {
+  danger: styles.toneDanger,
+  warning: styles.toneWarning,
+  info: styles.toneInfo,
+  success: styles.toneSuccess,
+  neutral: styles.toneNeutral,
+};
 
-const FEATURE_CARDS = [
-  {
-    title: 'Solar Plant Management',
-    description: 'Register and manage multiple solar installations, locations and capacities.',
-    action: 'Manage Plants',
-    to: '/plants',
-    icon: Cpu,
-    tone: 'accent',
-  },
-  {
-    title: 'Historical Generation Analysis',
-    description:
-      'Choose a date, inspect hourly generation in a table and identify the hours with maximum generation.',
-    action: 'Explore Historical Data',
-    to: '/historical',
-    icon: CalendarDays,
-    tone: 'info',
-  },
-  {
-    title: 'Future Prediction & Forecasts',
-    description:
-      'Select a plant, date and hour to retrieve weather forecast data, estimate future electricity generation with the ML model, and manage saved forecasts.',
-    action: 'Predict & Manage Forecasts',
-    to: '/forecasts',
-    icon: CalendarClock,
-    tone: 'accent',
-  },
-  {
-    title: 'Performance Comparison',
-    description: 'Compare predicted generation with actual generation and identify deviations.',
-    action: 'Compare Performance',
-    to: '/readings',
-    icon: GitCompareArrows,
-    tone: 'success',
-  },
-  {
-    title: 'Alerts & Monitoring',
-    description: 'View abnormal generation alerts, acknowledge issues and resolve them.',
-    action: 'View Alerts',
-    to: '/alerts',
-    icon: AlertTriangle,
-    tone: 'warning',
-  },
-];
+const ACTION_VARIANT_CLASS = {
+  primary: 'btn btn-primary btn-sm',
+  secondary: 'btn btn-secondary btn-sm',
+  ghost: 'btn btn-ghost btn-sm',
+};
 
-const EXPLORE_STEPS = [
-  {
-    step: '01',
-    label: 'Register or select a solar plant.',
-    to: '/plants',
-  },
-  {
-    step: '02',
-    label: 'Explore historical generation.',
-    to: '/historical',
-  },
-  {
-    step: '03',
-    label: 'Generate a future power prediction and save forecasts.',
-    to: '/forecasts',
-  },
-  {
-    step: '04',
-    label: 'Compare predicted and actual generation.',
-    to: '/readings',
-  },
-  {
-    step: '05',
-    label: 'Review operational alerts.',
-    to: '/alerts',
-  },
-];
+function AttentionIcon({ priority }) {
+  if (priority === 'telemetry_offline') return <WifiOff size={20} className={styles.attentionIcon} />;
+  if (priority === 'active_alerts' || priority === 'stale_readings') {
+    return <AlertTriangle size={20} className={styles.attentionIcon} />;
+  }
+  if (priority === 'normal') return <CheckCircle2 size={20} className={styles.attentionIcon} />;
+  return <Info size={20} className={styles.attentionIcon} />;
+}
+
+function formatPlantLocation(plant) {
+  if (!plant) return '—';
+  const parts = [];
+  if (plant.location) parts.push(String(plant.location));
+  if (plant.region) parts.push(String(plant.region));
+  const lat = Number(plant.latitude);
+  const lon = Number(plant.longitude);
+  if (Number.isFinite(lat) && Number.isFinite(lon)) {
+    parts.push(`${lat.toFixed(4)}°, ${lon.toFixed(4)}°`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : 'Coordinates unavailable';
+}
+
+function formatPlantGeometry(plant) {
+  if (!plant) return 'Not specified';
+  const hasTilt = plant.tilt !== null && plant.tilt !== undefined && Number.isFinite(Number(plant.tilt));
+  const hasAzimuth =
+    plant.azimuth !== null && plant.azimuth !== undefined && Number.isFinite(Number(plant.azimuth));
+  if (!hasTilt && !hasAzimuth) return 'Not specified';
+  const parts = [];
+  if (hasTilt) parts.push(`Tilt ${Number(plant.tilt)}°`);
+  if (hasAzimuth) parts.push(`Azimuth ${Number(plant.azimuth)}°`);
+  return parts.join(' · ');
+}
+
+function ComparisonTooltip({ active, payload, label }) {
+  if (!active || !payload?.length) return null;
+  const point = payload[0]?.payload;
+  const actualVal = point?.actual_power_kw;
+  const forecastVal = point?.predicted_power_kw;
+
+  return (
+    <div className={styles.tooltip}>
+      <div className={styles.tooltipTitle}>{point?.timeLabel || label}</div>
+      <div className={styles.tooltipRow}>
+        <span>Actual Power</span>
+        <strong className="tabular-nums">
+          {actualVal !== null && actualVal !== undefined
+            ? `${Number(actualVal).toLocaleString()} kW`
+            : 'Not recorded'}
+        </strong>
+      </div>
+      <div className={styles.tooltipRow}>
+        <span>Modelled Forecast</span>
+        <strong className="tabular-nums">
+          {forecastVal !== null && forecastVal !== undefined
+            ? `${Number(forecastVal).toLocaleString()} kW`
+            : 'No forecast'}
+        </strong>
+      </div>
+    </div>
+  );
+}
 
 export function OverviewDashboardPage() {
-  const { settings } = useSettings();
-  const [dateWindow, setDateWindow] = useState(settings.defaultDateWindow || '7d');
-  const [selectedPlantId, setSelectedPlantId] = useState('');
-  const [extraWeatherByPlant, setExtraWeatherByPlant] = useState({});
+  const {
+    plants,
+    selectedPlantId,
+    selectedPlant,
+    selectPlant,
+    readings,
+    forecasts,
+    alerts,
+    plantsLoading,
+    telemetryLoading,
+    plantsError,
+    sectionErrors,
+    lastUpdated,
+    refresh,
+  } = useDashboardData();
 
-  const { data, loading, error, lastUpdated, refresh } = useDashboardData(dateWindow);
+  const plantReadings = useMemo(() => {
+    if (!selectedPlantId) return [];
+    return readings
+      .filter((r) => r.plant_id === selectedPlantId)
+      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  }, [readings, selectedPlantId]);
 
-  usePolling(() => {
-    if (!loading) {
-      refresh();
-    }
-  }, settings.pollingIntervalMs);
+  const plantForecasts = useMemo(() => {
+    if (!selectedPlantId) return [];
+    return forecasts
+      .filter((f) => f.plant_id === selectedPlantId)
+      .sort(
+        (a, b) =>
+          new Date(b.forecast_timestamp).getTime() - new Date(a.forecast_timestamp).getTime()
+      );
+  }, [forecasts, selectedPlantId]);
 
-  const plantsList = data?.plants || [];
+  const plantAlerts = useMemo(() => {
+    if (!selectedPlantId) return [];
+    return alerts
+      .filter((a) => a.plant_id === selectedPlantId)
+      .sort((a, b) => {
+        const unresolvedDiff =
+          Number(a.status === 'resolved') - Number(b.status === 'resolved');
+        if (unresolvedDiff !== 0) return unresolvedDiff;
+        return new Date(b.triggered_at).getTime() - new Date(a.triggered_at).getTime();
+      });
+  }, [alerts, selectedPlantId]);
 
-  useEffect(() => {
-    if (plantsList.length === 0) {
-      if (selectedPlantId) setSelectedPlantId('');
-      return;
-    }
-    if (!selectedPlantId || !plantsList.some((p) => p.plant_id === selectedPlantId)) {
-      setSelectedPlantId(plantsList[0].plant_id);
-    }
-  }, [plantsList, selectedPlantId]);
-
-  const mergedWeatherByPlant = useMemo(
-    () => ({ ...(data?.weatherByPlant || {}), ...extraWeatherByPlant }),
-    [data?.weatherByPlant, extraWeatherByPlant]
+  const latestReading = plantReadings[0] || null;
+  const activeAlerts = useMemo(
+    () => plantAlerts.filter((a) => a.status !== 'resolved'),
+    [plantAlerts]
   );
 
-  useEffect(() => {
-    if (!selectedPlantId) return;
-    if (mergedWeatherByPlant[selectedPlantId]) return;
-    let active = true;
-    getPlantWeather(selectedPlantId)
-      .then((res) => {
-        if (active && res?.plant_id) {
-          setExtraWeatherByPlant((prev) => ({ ...prev, [res.plant_id]: res }));
-        }
-      })
-      .catch(() => {
-        // Non-fatal on overview when a plant weather lookup fails
-      });
-    return () => {
-      active = false;
-    };
-  }, [selectedPlantId, mergedWeatherByPlant]);
+  const plantStatus = useMemo(
+    () => derivePlantStatus(selectedPlant, latestReading, plantAlerts),
+    [selectedPlant, latestReading, plantAlerts]
+  );
 
-  const summary = useMemo(() => {
-    if (!data) return null;
-    return deriveDashboardSummary({
-      plants: data.plants,
-      forecasts: data.forecasts,
-      readings: data.readings,
-      alerts: data.alerts,
-      dateWindow,
-      freshnessThresholdHours: settings.readingFreshnessHours,
-    });
-  }, [data, dateWindow, settings.readingFreshnessHours]);
+  const utilizationPercent = useMemo(
+    () => computeCapacityUtilizationPercent(selectedPlant, latestReading),
+    [selectedPlant, latestReading]
+  );
 
-  const activityEvents = useMemo(() => {
-    if (!data) return [];
-    return buildActivityEvents(data.forecasts, data.readings, data.alerts, 5);
-  }, [data]);
+  const todayEnergy = useMemo(
+    () => integrateTodayEnergyKwh(plantReadings),
+    [plantReadings]
+  );
 
-  const systemOk = Boolean(data?.health?.model_loaded && data?.health?.database?.connected);
+  const attention = useMemo(
+    () =>
+      derivePlantAttention({
+        plant: selectedPlant,
+        latestReading,
+        plantStatus,
+        alerts: plantAlerts,
+        forecasts: plantForecasts,
+        readingsError: sectionErrors.readings,
+        alertsError: sectionErrors.alerts,
+        forecastsError: sectionErrors.forecasts,
+      }),
+    [
+      selectedPlant,
+      latestReading,
+      plantStatus,
+      plantAlerts,
+      plantForecasts,
+      sectionErrors.readings,
+      sectionErrors.alerts,
+      sectionErrors.forecasts,
+    ]
+  );
 
-  const getOverviewBadge = () => {
-    if (error) return { tone: 'danger', label: 'API Offline' };
-    if (loading && !data) return { tone: 'neutral', label: 'Connecting...' };
-    if (systemOk) return { tone: 'success', label: 'Live Telemetry' };
-    return { tone: 'warning', label: 'Degraded' };
-  };
+  const recommendedActions = useMemo(
+    () =>
+      deriveRecommendedActions({
+        plant: selectedPlant,
+        latestReading,
+        plantStatus,
+        alerts: plantAlerts,
+        forecasts: plantForecasts,
+        readingsError: sectionErrors.readings,
+        alertsError: sectionErrors.alerts,
+        forecastsError: sectionErrors.forecasts,
+      }),
+    [
+      selectedPlant,
+      latestReading,
+      plantStatus,
+      plantAlerts,
+      plantForecasts,
+      sectionErrors.readings,
+      sectionErrors.alerts,
+      sectionErrors.forecasts,
+    ]
+  );
 
-  const overviewBadge = getOverviewBadge();
+  const comparisonSeries = useMemo(
+    () => buildPlantComparisonSeries(plantReadings, plantForecasts, 36),
+    [plantReadings, plantForecasts]
+  );
 
-  const headerActions = (
-    <div className={styles.headerControls}>
-      <div className={styles.segmented} role="group" aria-label="Dashboard date range">
-        {DATE_WINDOWS.map((win) => (
-          <button
-            key={win.key}
-            type="button"
-            className={`${styles.segBtn} ${dateWindow === win.key ? styles.segBtnActive : ''}`}
-            onClick={() => setDateWindow(win.key)}
-            aria-pressed={dateWindow === win.key}
-          >
-            {win.label}
-          </button>
-        ))}
+  const operationalEvents = useMemo(
+    () =>
+      buildPlantOperationalActivity({
+        plantId: selectedPlantId,
+        readings: plantReadings,
+        forecasts: plantForecasts,
+        alerts: plantAlerts,
+        maxItems: 8,
+      }),
+    [selectedPlantId, plantReadings, plantForecasts, plantAlerts]
+  );
+
+  const highestSeverityAlert = activeAlerts[0] || null;
+  const encodedPlantId = selectedPlant ? encodeURIComponent(selectedPlant.plant_id) : '';
+  const hasPartialErrors = Boolean(
+    sectionErrors.readings || sectionErrors.forecasts || sectionErrors.alerts
+  );
+
+  if (plantsLoading && plants.length === 0) {
+    return (
+      <div className={styles.page}>
+        <PageHeader
+          eyebrow="Operations Centre"
+          title="Solar Plant Operations Centre"
+          subtitle="Loading registered solar plants and live telemetry..."
+        />
+        <div className={`skeleton ${styles.skeletonBand}`} />
+        <div className={styles.kpiGrid4}>
+          <StatCard label="Latest Actual Power" loading />
+          <StatCard label="Capacity Utilization" loading />
+          <StatCard label="Today's Generation" loading />
+          <StatCard label="Active Alerts" loading />
+        </div>
+        <div className={`skeleton ${styles.skeletonChart}`} />
       </div>
+    );
+  }
 
-      <StatusIndicator
-        tone={overviewBadge.tone}
-        label={overviewBadge.label}
-        title={
-          lastUpdated
-            ? `Refreshed ${formatTimestamp(lastUpdated)}`
-            : `Backend target: ${settings.apiBaseUrl}`
+  if (plantsError && plants.length === 0) {
+    return (
+      <div className={styles.page}>
+        <PageHeader
+          eyebrow="Operations Centre"
+          title="Solar Plant Operations Centre"
+          subtitle="Unable to load registered solar plants from backend."
+        />
+        <ErrorState
+          title="Failed to load solar plants"
+          error={plantsError}
+          onRetry={refresh}
+        />
+      </div>
+    );
+  }
+
+  if (!plantsLoading && plants.length === 0) {
+    return (
+      <div className={styles.page}>
+        <PageHeader
+          eyebrow="Operations Centre"
+          title="Solar Plant Operations Centre"
+          subtitle="No solar power plants are currently registered."
+        />
+        <EmptyState
+          icon={Sun}
+          title="No solar plants registered"
+          description="Register a solar facility first to view telemetry, generation forecasts, operational alerts, and recommended actions."
+          action={
+            <Link to="/plants" className="btn btn-primary">
+              Register Solar Plant
+            </Link>
+          }
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.page}>
+      <PageHeader
+        eyebrow="Operations Centre"
+        title="Solar Plant Operations Centre"
+        subtitle="Real-time operating condition, generation performance, alerts, and next operational actions for the selected plant."
+        actions={
+          <div className={styles.headerMeta}>
+            {lastUpdated ? (
+              <span className={styles.updatedTag}>Updated {formatTimestamp(lastUpdated)}</span>
+            ) : null}
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={refresh}
+              disabled={plantsLoading || telemetryLoading}
+            >
+              <RefreshCw size={14} />
+              Refresh
+            </button>
+          </div>
         }
       />
 
-      <button
-        type="button"
-        className="btn btn-secondary btn-sm"
-        onClick={refresh}
-        disabled={loading}
-      >
-        <RefreshCw size={14} className={loading ? 'spin' : ''} />
-        <span>Refresh</span>
-      </button>
-    </div>
-  );
-
-  const renderFeatureCardsAndWorkflow = () => (
-    <>
-      <section className={styles.sectionBlock} aria-label="Core TEJAS Capabilities">
-        <div className={styles.sectionHeader}>
-          <div>
-            <span className="eyebrow">Platform Capabilities</span>
-            <h2 className={styles.sectionTitle}>Key Features</h2>
-            <p className={styles.sectionSubtitle}>
-              Direct access to every TEJAS solar monitoring, forecasting, and diagnostics workflow
-            </p>
+      {/* Plant Selector & Real Specifications */}
+      <section className={`surface-card ${styles.selectorCard}`} aria-label="Plant Selection">
+        <div className={styles.selectorTop}>
+          <div className={styles.selectorField}>
+            <label htmlFor="overview-plant-select" className={styles.selectorLabel}>
+              Select Solar Plant
+            </label>
+            <select
+              id="overview-plant-select"
+              className={styles.selectorSelect}
+              value={selectedPlantId}
+              onChange={(e) => selectPlant(e.target.value)}
+            >
+              {plants.map((plant) => (
+                <option key={plant.plant_id} value={plant.plant_id}>
+                  {plant.plant_name} ({plant.plant_id})
+                </option>
+              ))}
+            </select>
           </div>
+
+          {selectedPlant ? (
+            <div className={styles.plantIdentity}>
+              <h2 className={styles.plantNameHeading}>{selectedPlant.plant_name}</h2>
+              <span className={`mono ${styles.plantIdBadge}`}>{selectedPlant.plant_id}</span>
+            </div>
+          ) : null}
         </div>
 
-        <div className={styles.featureGrid}>
-          {FEATURE_CARDS.map((card) => {
-            const Icon = card.icon;
-            return (
-              <article key={card.title} className={styles.featureCard}>
-                <div className={styles.featureTop}>
-                  <div className={`${styles.featureIcon} ${styles[`tone_${card.tone}`] || ''}`}>
-                    <Icon size={18} />
-                  </div>
-                  <h3 className={styles.featureTitle}>{card.title}</h3>
-                </div>
-                <p className={styles.featureDesc}>{card.description}</p>
-                <div className={styles.featureFooter}>
-                  <Link to={card.to} className="btn btn-secondary btn-sm">
-                    <span>{card.action}</span>
-                    <ArrowRight size={13} />
-                  </Link>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      </section>
-
-      <section className={styles.explorePanel} aria-label="Explore TEJAS">
-        <div className={styles.exploreHeader}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-            <Compass size={17} style={{ color: 'var(--color-accent)' }} />
-            <div>
-              <h2 className={styles.sectionTitle}>Explore TEJAS</h2>
-              <p className={styles.sectionSubtitle}>
-                Recommended demonstration sequence from plant setup through prediction and alert triage
-              </p>
+        {selectedPlant ? (
+          <div className={styles.specsGrid}>
+            <div className={styles.specItem}>
+              <span className={styles.specLabel}>Installed Capacity</span>
+              <span className={`tabular-nums ${styles.specValue}`}>
+                {Number.isFinite(Number(selectedPlant.installed_capacity_mw))
+                  ? `${Number(selectedPlant.installed_capacity_mw).toLocaleString()} MW`
+                  : '—'}
+              </span>
+            </div>
+            <div className={styles.specItem}>
+              <span className={styles.specLabel}>Location</span>
+              <span className={styles.specValue}>{formatPlantLocation(selectedPlant)}</span>
+            </div>
+            <div className={styles.specItem}>
+              <span className={styles.specLabel}>Plant Type</span>
+              <span className={styles.specValue}>{selectedPlant.plant_type || '—'}</span>
+            </div>
+            <div className={styles.specItem}>
+              <span className={styles.specLabel}>Array Geometry</span>
+              <span className={styles.specValue}>{formatPlantGeometry(selectedPlant)}</span>
             </div>
           </div>
-        </div>
-
-        <ol className={styles.exploreList}>
-          {EXPLORE_STEPS.map((item) => (
-            <li key={item.step} className={styles.exploreStep}>
-              <Link to={item.to} className={styles.exploreLink}>
-                <span className={styles.exploreBadge}>{item.step}</span>
-                <span className={styles.exploreLabel}>{item.label}</span>
-                <ArrowRight size={13} className={styles.exploreArrow} />
-              </Link>
-            </li>
-          ))}
-        </ol>
+        ) : null}
       </section>
 
-      <section className={styles.explorePanel} aria-label="Solar Site Suitability Highlight">
-        <div className={styles.exploreHeader}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-            <Compass size={17} style={{ color: 'var(--color-accent)' }} />
-            <div>
-              <h2 className={styles.sectionTitle}>Solar Site Suitability &amp; Recommendations</h2>
-              <p className={styles.sectionSubtitle}>
-                On-demand district screening combining 20-year irradiance, modelled PV yield,
-                terrain slope, and optional mapped grid proximity
-              </p>
+      {/* A. Prioritized Plant Attention Banner */}
+      {attention ? (
+        <section
+          aria-label="Plant Attention"
+          className={`${styles.attentionBanner} ${
+            ATTENTION_TONE_CLASS[attention.tone] || styles.toneNeutral
+          }`}
+        >
+          <div className={styles.attentionMain}>
+            <AttentionIcon priority={attention.priority} />
+            <div className={styles.attentionBody}>
+              <div className={styles.attentionTopLine}>
+                <span className={styles.attentionBadge}>{attention.badge}</span>
+                <h2 className={styles.attentionTitle}>{attention.title}</h2>
+              </div>
+              <p className={styles.attentionDetail}>{attention.detail}</p>
+              {attention.secondary?.length > 0 ? (
+                <div className={styles.secondaryTags}>
+                  {attention.secondary.map((note) => (
+                    <span key={note} className={styles.secondaryTag}>
+                      {note}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
             </div>
           </div>
-          <Link to="/site-suitability" className="btn btn-secondary btn-sm">
-            <span>Open Site Suitability</span>
-            <ArrowRight size={13} />
-          </Link>
+        </section>
+      ) : null}
+
+      {hasPartialErrors ? (
+        <div className={styles.partialErrorsBar} role="status">
+          {sectionErrors.readings ? (
+            <span className={styles.partialErrorPill}>
+              Actual readings failed to load: {sectionErrors.readings.message || 'API error'}
+            </span>
+          ) : null}
+          {sectionErrors.forecasts ? (
+            <span className={styles.partialErrorPill}>
+              Saved forecasts failed to load: {sectionErrors.forecasts.message || 'API error'}
+            </span>
+          ) : null}
+          {sectionErrors.alerts ? (
+            <span className={styles.partialErrorPill}>
+              Plant alerts failed to load: {sectionErrors.alerts.message || 'API error'}
+            </span>
+          ) : null}
         </div>
-      </section>
-    </>
-  );
+      ) : null}
 
-  const renderBody = () => {
-    if (loading && !data) {
-      return (
-        <>
-          <LoadingState variant="cards" cards={4} message="Loading Energy Overview..." />
-          <div className={styles.heroGrid}>
-            <LoadingState variant="chart" message="Loading generation chart..." />
-            <LoadingState variant="skeleton" rows={6} message="Loading weather and accuracy..." />
-          </div>
-        </>
-      );
-    }
-
-    if (error) {
-      return (
-        <ErrorState
-          title="Failed to load live telemetry from TEJAS backend"
-          error={error}
-          onRetry={refresh}
+      {/* B. Four Meaningful Operational Metrics */}
+      <section className={styles.kpiGrid4} aria-label="Plant Performance Metrics">
+        <StatCard
+          label="Latest Actual Power"
+          loading={telemetryLoading}
+          icon={Zap}
+          tone={PLANT_STATUS_TONE[plantStatus.status] || 'accent'}
+          value={
+            sectionErrors.readings
+              ? 'Unavailable'
+              : latestReading && Number.isFinite(Number(latestReading.actual_power_kw))
+                ? Number(latestReading.actual_power_kw).toLocaleString()
+                : 'No Reading'
+          }
+          unit={
+            !sectionErrors.readings &&
+            latestReading &&
+            Number.isFinite(Number(latestReading.actual_power_kw))
+              ? 'kW'
+              : undefined
+          }
+          trend={
+            <StatusIndicator
+              tone={PLANT_STATUS_TONE[plantStatus.status] || 'neutral'}
+              label={plantStatus.status}
+            />
+          }
+          subtext={
+            sectionErrors.readings
+              ? 'Could not retrieve readings for this plant.'
+              : latestReading
+                ? `Recorded ${formatTimestamp(latestReading.timestamp)}`
+                : 'Record an actual reading to measure live plant output.'
+          }
         />
-      );
-    }
 
-    if (!data || data.plants.length === 0) {
-      return (
-        <>
-          <section className={styles.welcomeCard} aria-label="Welcome to TEJAS">
-            <div>
-              <span className="eyebrow">Solar Energy Intelligence</span>
-              <h2 className={styles.welcomeTitle}>TEJAS Solar Intelligence Platform</h2>
-              <p className={styles.welcomeSubtitle}>
-                Monitor solar energy generation, analyse historical performance, predict future
-                output and identify operational deviations.
-              </p>
-            </div>
-          </section>
+        <StatCard
+          label="Capacity Utilization"
+          loading={telemetryLoading}
+          icon={Gauge}
+          tone={utilizationPercent !== null && utilizationPercent >= 25 ? 'success' : 'info'}
+          value={
+            sectionErrors.readings
+              ? 'Unavailable'
+              : utilizationPercent !== null
+                ? utilizationPercent.toLocaleString()
+                : '—'
+          }
+          unit={!sectionErrors.readings && utilizationPercent !== null ? '%' : undefined}
+          subtext={
+            utilizationPercent !== null && selectedPlant && latestReading
+              ? `${Number(latestReading.actual_power_kw).toLocaleString()} kW of ${(
+                  Number(selectedPlant.installed_capacity_mw) * 1000
+                ).toLocaleString()} kW rated`
+              : 'Requires installed capacity (MW) and a valid actual reading.'
+          }
+        />
 
-          <EmptyState
-            icon={Cpu}
-            title="No solar plants registered"
-            description="Register at least one solar plant to begin tracking generation readings, forecasts, weather, and deviation alerts."
-            action={
-              <Link to="/plants" className="btn btn-primary">
-                <span>Go to Plants</span>
-                <ArrowRight size={15} />
-              </Link>
-            }
-          />
+        <StatCard
+          label="Today's Generation"
+          loading={telemetryLoading}
+          icon={Sun}
+          tone={todayEnergy.canIntegrateEnergy ? 'accent' : 'info'}
+          value={
+            sectionErrors.readings
+              ? 'Unavailable'
+              : todayEnergy.canIntegrateEnergy && todayEnergy.energyKwh !== null
+                ? todayEnergy.energyKwh.toLocaleString()
+                : 'Unavailable'
+          }
+          unit={
+            !sectionErrors.readings &&
+            todayEnergy.canIntegrateEnergy &&
+            todayEnergy.energyKwh !== null
+              ? 'kWh'
+              : undefined
+          }
+          subtext={
+            sectionErrors.readings
+              ? 'Readings unavailable for energy integration.'
+              : todayEnergy.reason
+          }
+        />
 
-          {renderFeatureCardsAndWorkflow()}
-        </>
-      );
-    }
+        <StatCard
+          label="Active Alerts"
+          loading={telemetryLoading}
+          icon={AlertTriangle}
+          tone={activeAlerts.length > 0 ? 'danger' : 'success'}
+          value={sectionErrors.alerts ? 'Unavailable' : String(activeAlerts.length)}
+          subtext={
+            sectionErrors.alerts
+              ? 'Alerts service unreachable.'
+              : highestSeverityAlert
+                ? `${String(highestSeverityAlert.severity || 'open').toUpperCase()}: ${highestSeverityAlert.message}`
+                : 'No unresolved alerts for this plant.'
+          }
+        />
+      </section>
 
-    const activePlantId =
-      selectedPlantId && data.plants.some((p) => p.plant_id === selectedPlantId)
-        ? selectedPlantId
-        : data.plants[0].plant_id;
-
-    const selectedPlant =
-      data.plants.find((p) => p.plant_id === activePlantId) || data.plants[0];
-
-    const selectedPlantCard = summary.plantCards.find(
-      (item) => item.plant.plant_id === activePlantId
-    );
-
-    const activeWeatherEntry =
-      mergedWeatherByPlant[activePlantId] ||
-      Object.values(mergedWeatherByPlant)[0] ||
-      null;
-
-    const utilizationPct =
-      summary.currentGenerationKw !== null && summary.totalCapacityKw > 0
-        ? `${((summary.currentGenerationKw / summary.totalCapacityKw) * 100).toFixed(1)}% cap`
-        : null;
-
-    const residualLabel =
-      summary.netResidualKw !== null
-        ? `${summary.netResidualKw >= 0 ? '+' : ''}${summary.netResidualKw.toLocaleString()} kW vs pred`
-        : null;
-
-    const deviationTone =
-      summary.highSeverityActive > 0
-        ? 'danger'
-        : summary.activeAlertsCount > 0
-        ? 'warning'
-        : 'success';
-
-    const deviationHeadline = summary.activeAlertsCount > 0 ? 'Deviation Active' : 'Nominal';
-
-    return (
-      <>
-        {/* A. Welcome Section & Plant Selector */}
-        <section className={styles.welcomeCard} aria-label="Welcome to TEJAS">
-          <div className={styles.welcomeMain}>
-            <span className="eyebrow">Solar Energy Management &amp; ML Forecasting</span>
-            <h2 className={styles.welcomeTitle}>TEJAS Solar Intelligence Platform</h2>
-            <p className={styles.welcomeSubtitle}>
-              Monitor solar energy generation, analyse historical performance, predict future
-              output and identify operational deviations.
+      {/* C. Generation Performance Chart */}
+      <ChartCard
+        title="Generation Performance: Actual vs Forecast"
+        subtitle={
+          selectedPlant
+            ? `Hourly recorded power (kW) compared with modelled forecast (kW) for ${selectedPlant.plant_name} (${selectedPlant.plant_id}).`
+            : 'Hourly recorded power vs modelled forecast'
+        }
+        loading={telemetryLoading}
+        error={
+          sectionErrors.readings && sectionErrors.forecasts ? sectionErrors.readings : null
+        }
+        onRetry={refresh}
+        height={comparisonSeries.length > 0 ? 300 : 120}
+      >
+        {comparisonSeries.length === 0 ? (
+          <div className={styles.chartEmptyBox}>
+            <p className={styles.chartEmptyTitle}>
+              No telemetry readings or saved forecasts yet for {selectedPlant?.plant_name}
             </p>
-          </div>
-
-          <div className={styles.welcomeControls}>
-            <div className={styles.selectorWrap}>
-              <label htmlFor="overview-plant-select" className={styles.selectorLabel}>
-                Active Solar Plant
-              </label>
-              <select
-                id="overview-plant-select"
-                aria-label="Select solar plant"
-                className="select-field"
-                value={activePlantId}
-                onChange={(e) => setSelectedPlantId(e.target.value)}
+            <p className={styles.chartEmptyDesc}>
+              TEJAS will plot Actual Power (kW) and Modelled Forecast (kW) separately once readings
+              or forecasts are recorded. Missing telemetry is never fabricated.
+            </p>
+            <div className={styles.chartEmptyActions}>
+              <Link
+                to={`/readings?plant_id=${encodedPlantId}&action=record`}
+                className="btn btn-primary btn-sm"
               >
-                {data.plants.map((plant) => (
-                  <option key={plant.plant_id} value={plant.plant_id}>
-                    {plant.plant_id} — {plant.plant_name} · {plant.installed_capacity_mw} MW
-                  </option>
-                ))}
-              </select>
+                Add First Reading
+              </Link>
+              <Link to={`/forecasts?plant_id=${encodedPlantId}`} className="btn btn-secondary btn-sm">
+                Generate Forecast
+              </Link>
             </div>
-
-            {selectedPlant ? (
-              <div className={styles.selectedPlantMeta}>
+          </div>
+        ) : (
+          <div>
+            {plantReadings.length === 0 ? (
+              <div className={styles.chartNoticeBar}>
                 <span>
-                  Capacity:{' '}
-                  <strong>
-                    {(Number(selectedPlant.installed_capacity_mw) * 1000).toLocaleString()} kW
-                  </strong>{' '}
-                  ({selectedPlant.installed_capacity_mw} MW)
+                  No actual generation readings recorded yet for {selectedPlant?.plant_name}.
+                  Displaying saved modelled forecasts only.
                 </span>
-                <span>
-                  Coordinates: {Number(selectedPlant.latitude).toFixed(3)}°,{' '}
-                  {Number(selectedPlant.longitude).toFixed(3)}°
-                </span>
-                <span>
-                  Latest reading:{' '}
-                  {selectedPlantCard?.currentPowerKw !== null &&
-                  selectedPlantCard?.currentPowerKw !== undefined
-                    ? `${selectedPlantCard.currentPowerKw.toLocaleString()} kW`
-                    : 'No reading in window'}
-                </span>
+                <Link
+                  to={`/readings?plant_id=${encodedPlantId}&action=record`}
+                  className="btn btn-secondary btn-sm"
+                >
+                  Add First Reading
+                </Link>
               </div>
             ) : null}
 
-            <div className={styles.welcomeActions}>
-              <Link
-                to={`/historical?plant_id=${encodeURIComponent(activePlantId)}`}
-                className="btn btn-secondary btn-sm"
-              >
-                <CalendarDays size={13} />
-                <span>Historical Data</span>
-              </Link>
-              <Link
-                to={`/forecasts?plant_id=${encodeURIComponent(activePlantId)}`}
-                className="btn btn-primary btn-sm"
-              >
-                <Sparkles size={13} />
-                <span>Predict Future Power</span>
-              </Link>
-              <Link to="/site-suitability" className="btn btn-secondary btn-sm">
-                <Compass size={13} />
-                <span>Site Suitability</span>
-              </Link>
+            <div className={styles.chartWrap}>
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart
+                  data={comparisonSeries}
+                  margin={{ top: 10, right: 16, left: 4, bottom: 4 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148, 163, 184, 0.14)" />
+                  <XAxis
+                    dataKey="timeLabel"
+                    tick={{ fill: '#94a3b8', fontSize: 11 }}
+                    tickLine={false}
+                    axisLine={{ stroke: 'rgba(148, 163, 184, 0.2)' }}
+                  />
+                  <YAxis
+                    tick={{ fill: '#94a3b8', fontSize: 11 }}
+                    tickLine={false}
+                    axisLine={false}
+                    unit=" kW"
+                  />
+                  <Tooltip content={<ComparisonTooltip />} />
+                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  {plantReadings.length > 0 ? (
+                    <Area
+                      type="monotone"
+                      dataKey="actual_power_kw"
+                      name="Actual Power (kW)"
+                      stroke="#f59e0b"
+                      strokeWidth={2.5}
+                      fill="rgba(245, 158, 11, 0.18)"
+                      connectNulls={false}
+                      dot={{ r: 3 }}
+                      activeDot={{ r: 5 }}
+                    />
+                  ) : null}
+                  {plantForecasts.length > 0 ? (
+                    <Line
+                      type="monotone"
+                      dataKey="predicted_power_kw"
+                      name="Modelled Forecast (kW)"
+                      stroke="#38bdf8"
+                      strokeWidth={2}
+                      strokeDasharray="5 4"
+                      connectNulls={false}
+                      dot={{ r: 2.5 }}
+                    />
+                  ) : null}
+                </ComposedChart>
+              </ResponsiveContainer>
             </div>
           </div>
-        </section>
+        )}
+      </ChartCard>
 
-        {/* B. Key Performance Indicators */}
-        <section className={`grid-kpis ${styles.kpiRail5}`} aria-label="Key Performance Indicators">
-          <StatCard
-            label="Total Registered Plants"
-            value={data.plants.length}
-            subtext={`${summary.reportingPlantsCount} plant${
-              summary.reportingPlantsCount === 1 ? '' : 's'
-            } with recent readings`}
-            icon={Cpu}
-            tone="neutral"
-            loading={loading}
-          />
-
-          <StatCard
-            label="Total Installed Capacity"
-            value={summary.totalCapacityKw.toLocaleString()}
-            unit="kW"
-            trend={`${summary.totalCapacityMw} MW`}
-            subtext={`${data.plants.length} registered solar installations`}
-            icon={Gauge}
-            tone="success"
-            loading={loading}
-          />
-
-          <StatCard
-            label="Current Generation"
-            value={
-              summary.currentGenerationKw !== null
-                ? summary.currentGenerationKw.toLocaleString(undefined, { maximumFractionDigits: 1 })
-                : '—'
-            }
-            unit={summary.currentGenerationKw !== null ? 'kW' : undefined}
-            trend={utilizationPct}
-            subtext={
-              summary.reportingPlantsCount > 0
-                ? `Reported by ${summary.reportingPlantsCount} of ${data.plants.length} plants`
-                : 'No actual readings recorded yet'
-            }
-            icon={Sun}
-            tone="accent"
-            highlight
-            loading={loading}
-          />
-
-          <StatCard
-            label="Predicted Generation"
-            value={
-              summary.predictedGenerationKw !== null
-                ? summary.predictedGenerationKw.toLocaleString(undefined, {
-                    maximumFractionDigits: 1,
-                  })
-                : '—'
-            }
-            unit={summary.predictedGenerationKw !== null ? 'kW' : undefined}
-            trend={residualLabel}
-            subtext={
-              summary.forecastPlantsCount > 0
-                ? `ML forecasts across ${summary.forecastPlantsCount} plants`
-                : 'No saved forecasts yet'
-            }
-            icon={Zap}
-            tone="info"
-            loading={loading}
-          />
-
-          <StatCard
-            label="Performance / Deviation"
-            value={deviationHeadline}
-            trend={
-              summary.accuracy.maeKw !== null ? `MAE ${summary.accuracy.maeKw} kW` : 'No matched pairs'
-            }
-            subtext={`${summary.openAlertsCount} open • ${summary.activeAlertsCount} active alert${
-              summary.activeAlertsCount === 1 ? '' : 's'
-            }`}
-            icon={summary.activeAlertsCount > 0 ? ShieldAlert : Activity}
-            tone={deviationTone}
-            loading={loading}
-          />
-        </section>
-
-        {/* C & D. Main Feature Cards + Explore TEJAS Demonstration Sequence */}
-        {renderFeatureCardsAndWorkflow()}
-
-        {/* Live Solar Observatory Stage */}
-        <SolarObservatoryHero
-          summary={summary}
-          plantsCount={data.plants.length}
-          weatherEntry={activeWeatherEntry}
-          dateWindow={dateWindow}
-        />
-
-        {/* Full-bleed Generation Curve + Atmospheric & SVR Alignment Band */}
-        <div className={styles.heroGrid}>
-          <PowerGenerationChart
-            data={summary.generationSeries}
-            dateWindow={dateWindow}
-            onChangeWindow={setDateWindow}
-            loading={loading}
-            error={error}
-            onRetry={refresh}
-          />
-
-          <div className={styles.sideStack}>
-            <WeatherPanel
-              weatherByPlant={mergedWeatherByPlant}
-              selectedPlantId={activePlantId}
-              onSelectPlant={setSelectedPlantId}
-            />
-            <PredictionPerformanceCard summary={summary} comparison={data.comparison} />
-          </div>
-        </div>
-
-        {/* Fleet Horizon Matrix + Alerts & Activity Stream */}
-        <div className={styles.bottomGrid}>
-          <section className={styles.bandPanel}>
-            <div className={styles.sectionHeader}>
-              <div>
-                <span className="eyebrow">Fleet Telemetry Matrix</span>
-                <h2 className={styles.sectionTitle}>Plant Performance</h2>
-                <p className={styles.sectionSubtitle}>
-                  Data availability &amp; generation summary from recorded readings (not live SCADA telemetry)
-                </p>
-              </div>
-              <Link to="/plants" className={styles.sectionLink}>
-                <span>All Plants</span>
-                <ArrowRight size={13} />
-              </Link>
+      {/* D & E. Recommended Actions + Compact Plant Snapshots + Operational Activity */}
+      <div className={styles.opsGrid}>
+        <div className={styles.leftColumn}>
+          <section className={`surface-card ${styles.panel}`} aria-label="Recommended Actions">
+            <div className={styles.panelHeader}>
+              <h2 className={styles.panelTitle}>Recommended Actions</h2>
+              <span className={styles.panelMeta}>Condition-driven next steps</span>
             </div>
 
-            <div className={styles.plantsGrid}>
-              {summary.plantCards.map((item) => (
-                <PlantCard
-                  key={item.plant.plant_id}
-                  plant={item.plant}
-                  currentPowerKw={item.currentPowerKw}
-                  latestReadingTimestamp={item.latestReadingTimestamp}
-                  status={item.status}
-                  statusReason={item.reason}
-                  activeAlertCount={item.activeAlertCount}
-                />
+            <div className={styles.actionsList}>
+              {recommendedActions.map((action) => (
+                <div key={action.id} className={styles.actionRow}>
+                  <div className={styles.actionText}>
+                    <span className={styles.actionReason}>{action.reason}</span>
+                  </div>
+                  <Link
+                    to={action.to}
+                    className={ACTION_VARIANT_CLASS[action.variant] || 'btn btn-secondary btn-sm'}
+                  >
+                    {action.label}
+                    <ArrowRight size={13} />
+                  </Link>
+                </div>
               ))}
             </div>
           </section>
 
-          <div className={styles.sideStack}>
-            <section className={styles.bandPanel}>
-              <div className={styles.sectionHeader}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <AlertTriangle size={15} style={{ color: 'var(--color-accent)' }} />
-                  <div>
-                    <h2 className={styles.sectionTitle}>Recent Alerts</h2>
-                    <p className={styles.sectionSubtitle}>Active residual & deviation events</p>
-                  </div>
-                </div>
-                <Link to="/alerts" className={styles.sectionLink}>
-                  <span>View all alerts</span>
-                  <ArrowRight size={13} />
+          <div className={styles.snapshotGrid}>
+            <section className={`surface-card ${styles.panel}`} aria-label="Recent Actual Readings">
+              <div className={styles.panelHeader}>
+                <h2 className={styles.panelTitle}>Recent Actual Readings</h2>
+                <Link to={`/readings?plant_id=${encodedPlantId}`} className={styles.panelMeta}>
+                  View all
                 </Link>
               </div>
 
-              {data.alerts.length === 0 ? (
-                <EmptyState
-                  title="No alerts recorded"
-                  description="All monitored plants are operating within configured deviation thresholds."
-                />
+              {sectionErrors.readings ? (
+                <div className={styles.compactEmpty}>
+                  <span>Could not load readings for this plant.</span>
+                </div>
+              ) : plantReadings.length === 0 ? (
+                <div className={styles.compactEmpty}>
+                  <span>No readings recorded</span>
+                  <Link
+                    to={`/readings?plant_id=${encodedPlantId}&action=record`}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    <Activity size={13} />
+                    Record
+                  </Link>
+                </div>
               ) : (
-                <div className={styles.alertsList}>
-                  {data.alerts.slice(0, 3).map((alert) => (
-                    <AlertCard key={alert.id} alert={alert} />
+                <div className={styles.compactList}>
+                  {plantReadings.slice(0, 4).map((r) => (
+                    <div key={r.id ?? r.timestamp} className={styles.compactRow}>
+                      <div className={styles.compactRowMain}>
+                        <span className={`tabular-nums ${styles.compactRowValue}`}>
+                          {Number(r.actual_power_kw).toLocaleString()} kW
+                        </span>
+                        <span className={styles.compactRowSub}>{formatTimestamp(r.timestamp)}</span>
+                      </div>
+                      <span className={styles.compactRowSub}>{r.source || 'telemetry'}</span>
+                    </div>
                   ))}
                 </div>
               )}
             </section>
 
-            <ActivityFeed events={activityEvents} />
+            <section className={`surface-card ${styles.panel}`} aria-label="Plant Alerts">
+              <div className={styles.panelHeader}>
+                <h2 className={styles.panelTitle}>Plant Alerts</h2>
+                <Link to={`/alerts?plant_id=${encodedPlantId}`} className={styles.panelMeta}>
+                  Open Alerts
+                </Link>
+              </div>
+
+              {sectionErrors.alerts ? (
+                <div className={styles.compactEmpty}>
+                  <span>Could not load plant alerts.</span>
+                </div>
+              ) : plantAlerts.length === 0 ? (
+                <div className={styles.compactEmpty}>
+                  <span>No alerts recorded for this plant.</span>
+                </div>
+              ) : (
+                <div className={styles.compactList}>
+                  {plantAlerts.slice(0, 4).map((alert) => (
+                    <div key={alert.id ?? alert.triggered_at} className={styles.compactRow}>
+                      <div className={styles.compactRowMain}>
+                        <span className={styles.compactRowValue}>
+                          {alert.message || 'Operational alert'}
+                        </span>
+                        <span className={styles.compactRowSub}>
+                          {String(alert.severity || 'medium').toUpperCase()} ·{' '}
+                          {alert.status || 'open'} · {formatTimestamp(alert.triggered_at)}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
           </div>
         </div>
-      </>
-    );
-  };
 
-  return (
-    <div className={styles.root}>
-      <PageHeader
-        eyebrow="SECTOR 01 · SOLAR OBSERVATORY"
-        title="Energy Overview"
-        subtitle="Real-time fleet solar output, ML forecast alignment, atmospheric radiation telemetry, and anomaly protection."
-        actions={headerActions}
-      />
-      {renderBody()}
+        <ActivityFeed events={operationalEvents} />
+      </div>
     </div>
   );
 }

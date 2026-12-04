@@ -39,6 +39,8 @@ import { ChartCard } from '../components/charts/ChartCard';
 import { StatCard } from '../components/data-display/StatCard';
 import { StatusIndicator } from '../components/data-display/StatusIndicator';
 import { ErrorState } from '../components/feedback/ErrorState';
+import { ModuleSubNav } from '../components/layout/ModuleSubNav';
+import { MONITORING_TABS } from '../components/layout/moduleTabs';
 import { PageHeader } from '../components/layout/PageHeader';
 import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
@@ -316,9 +318,9 @@ export function AnalyticsPage() {
   return (
     <div className={styles.root}>
       <PageHeader
-        eyebrow="SECTOR 05 · SOLAR INTELLIGENCE & DIAGNOSTICS"
+        breadcrumb="MONITORING & ANALYTICS · ANALYTICS"
         title="Accuracy & Deviation Analytics"
-        subtitle="Analyze solar generation trends, plant benchmarks, weather-power response, forecast alignment (MAE/RMSE/MAPE), and deviation patterns."
+        subtitle="Analyse solar generation trends, plant benchmarks, weather-power response, forecast accuracy, and deviation patterns."
         actions={
           <button
             type="button"
@@ -331,6 +333,8 @@ export function AnalyticsPage() {
           </button>
         }
       />
+
+      <ModuleSubNav label="Monitoring and Analytics sections" items={MONITORING_TABS} />
 
       {/* Unified Plant, Date Range & Time-of-Day Filters */}
       <section className={styles.toolbar} aria-label="Analytics filters">
@@ -1066,7 +1070,7 @@ export function AnalyticsPage() {
                   Irradiation, ambient &amp; module thermal correlations (<code>GET /readings</code>).
                 </li>
                 <li>
-                  Deviation severity patterns &amp; scaled <code>6×MAD</code> threshold audits (
+                  Deviation severity patterns &amp; configured backend threshold audits (
                   <code>GET /alerts</code>, <code>/compare</code>).
                 </li>
               </ul>

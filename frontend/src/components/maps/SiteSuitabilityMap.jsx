@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { Maximize2, ZoomIn } from 'lucide-react';
 import { CircleMarker, GeoJSON, MapContainer, Popup, TileLayer, Tooltip, useMap } from 'react-leaflet';
 import styles from './SiteSuitabilityMap.module.css';
 
@@ -42,23 +43,56 @@ function computeBounds(boundaryGeoJson, districtBbox, candidates) {
   return null;
 }
 
-function MapViewportSync({ boundaryGeoJson, districtBbox, districtCenter, candidates }) {
+function MapViewportSync({
+  boundaryGeoJson,
+  districtBbox,
+  districtCenter,
+  candidates,
+  selectedCandidateId,
+  mapActionRef,
+}) {
   const map = useMap();
+  const lastAnalysisKeyRef = useRef('');
+  const analysisKey = `${districtCenter?.latitude ?? ''}-${districtCenter?.longitude ?? ''}-${candidates?.length ?? 0}`;
 
   useEffect(() => {
     if (!map) return;
-    const bounds = computeBounds(boundaryGeoJson, districtBbox, candidates);
-    if (bounds && bounds.isValid() && typeof map.fitBounds === 'function') {
-      map.fitBounds(bounds, { padding: [26, 26], maxZoom: 12 });
-    } else if (
-      districtCenter &&
-      Number.isFinite(Number(districtCenter.latitude)) &&
-      Number.isFinite(Number(districtCenter.longitude)) &&
-      typeof map.setView === 'function'
-    ) {
-      map.setView([Number(districtCenter.latitude), Number(districtCenter.longitude)], 10);
+
+    const fitDistrict = () => {
+      const bounds = computeBounds(boundaryGeoJson, districtBbox, candidates);
+      if (bounds && bounds.isValid() && typeof map.fitBounds === 'function') {
+        map.fitBounds(bounds, { padding: [26, 26], maxZoom: 12 });
+      } else if (
+        districtCenter &&
+        Number.isFinite(Number(districtCenter.latitude)) &&
+        Number.isFinite(Number(districtCenter.longitude)) &&
+        typeof map.setView === 'function'
+      ) {
+        map.setView([Number(districtCenter.latitude), Number(districtCenter.longitude)], 10);
+      }
+    };
+
+    const zoomToSelected = () => {
+      const target = candidates.find((c) => c.candidate_id === selectedCandidateId);
+      if (
+        target &&
+        Number.isFinite(Number(target.latitude)) &&
+        Number.isFinite(Number(target.longitude)) &&
+        typeof map.setView === 'function'
+      ) {
+        map.setView([Number(target.latitude), Number(target.longitude)], 12, { animate: true });
+      }
+    };
+
+    if (mapActionRef) {
+      mapActionRef.current = { fitDistrict, zoomToSelected };
     }
-  }, [map, boundaryGeoJson, districtBbox, districtCenter, candidates]);
+
+    if (lastAnalysisKeyRef.current !== analysisKey) {
+      lastAnalysisKeyRef.current = analysisKey;
+      fitDistrict();
+    }
+  }, [map, analysisKey, boundaryGeoJson, districtBbox, districtCenter, candidates, selectedCandidateId, mapActionRef]);
 
   return null;
 }
@@ -98,6 +132,8 @@ export function SiteSuitabilityMap({
   selectedCandidateId,
   onSelectCandidate,
 }) {
+  const mapActionRef = useRef(null);
+
   const fallbackCenter = [
     Number.isFinite(Number(districtCenter?.latitude)) ? Number(districtCenter.latitude) : 17.385,
     Number.isFinite(Number(districtCenter?.longitude)) ? Number(districtCenter.longitude) : 78.4867,
@@ -113,23 +149,47 @@ export function SiteSuitabilityMap({
             District Screening Map — {district}, {stateName}
           </h2>
           <p className={styles.mapSubtitle}>
-            Indicative geographic zones inside resolved district boundary (click any marker to inspect)
+            Indicative geographic zones inside resolved district boundary (click any marker or row to inspect)
           </p>
         </div>
 
-        <div className={styles.legend} aria-label="Map marker legend">
-          <span className={styles.legendItem}>
-            <span className={styles.swatchTop} />
-            <span>Top Rank (#1)</span>
-          </span>
-          <span className={styles.legendItem}>
-            <span className={styles.swatchSecondary} />
-            <span>Ranked Zone (#2+)</span>
-          </span>
-          <span className={styles.legendItem}>
-            <span className={styles.swatchUnranked} />
-            <span>Unranked (Insufficient Evidence)</span>
-          </span>
+        <div className={styles.headerRight}>
+          <div className={styles.mapControls}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={!selectedCandidateId}
+              onClick={() => mapActionRef.current?.zoomToSelected?.()}
+              title="Zoom map to the currently selected candidate zone"
+            >
+              <ZoomIn size={13} />
+              <span>Zoom to Selected</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => mapActionRef.current?.fitDistrict?.()}
+              title="Reset map zoom to full district boundary"
+            >
+              <Maximize2 size={13} />
+              <span>Fit District</span>
+            </button>
+          </div>
+
+          <div className={styles.legend} aria-label="Map marker legend">
+            <span className={styles.legendItem}>
+              <span className={styles.swatchTop} />
+              <span>Top Rank (#1)</span>
+            </span>
+            <span className={styles.legendItem}>
+              <span className={styles.swatchSecondary} />
+              <span>Ranked Zone (#2+)</span>
+            </span>
+            <span className={styles.legendItem}>
+              <span className={styles.swatchUnranked} />
+              <span>Unranked</span>
+            </span>
+          </div>
         </div>
       </div>
 
@@ -150,6 +210,8 @@ export function SiteSuitabilityMap({
             districtBbox={districtBbox}
             districtCenter={districtCenter}
             candidates={candidates}
+            selectedCandidateId={selectedCandidateId}
+            mapActionRef={mapActionRef}
           />
 
           {boundaryGeoJson ? (

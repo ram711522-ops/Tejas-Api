@@ -15,9 +15,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { deleteAlert, listAlerts, updateAlert } from '../api/alertsApi';
-import { previewComparison, runComparison } from '../api/deviationsApi';
 import { getForecast } from '../api/forecastsApi';
 import { listPlants } from '../api/plantsApi';
 import { getReading } from '../api/readingsApi';
@@ -28,6 +27,8 @@ import { EmptyState } from '../components/feedback/EmptyState';
 import { ErrorState } from '../components/feedback/ErrorState';
 import { LoadingState } from '../components/feedback/LoadingState';
 import { AlertFormModal } from '../components/forms/AlertFormModal';
+import { ModuleSubNav } from '../components/layout/ModuleSubNav';
+import { MONITORING_TABS } from '../components/layout/moduleTabs';
 import { PageHeader } from '../components/layout/PageHeader';
 import { useToast } from '../context/ToastContext';
 import { formatRelativeTime, formatTimestamp } from '../utils/date';
@@ -49,6 +50,8 @@ function formatLinkedRefs(alert) {
 
 export function AlertsPage() {
   const { addToast } = useToast();
+  const [searchParams] = useSearchParams();
+  const requestedPlantId = searchParams.get('plant_id') || '';
 
   const [plants, setPlants] = useState([]);
   const [alerts, setAlerts] = useState([]);
@@ -56,7 +59,7 @@ export function AlertsPage() {
   const [error, setError] = useState(null);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [plantFilter, setPlantFilter] = useState('all');
+  const [plantFilter, setPlantFilter] = useState(requestedPlantId || 'all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [severityFilter, setSeverityFilter] = useState('all');
   const [viewMode, setViewMode] = useState('queue');
@@ -66,12 +69,6 @@ export function AlertsPage() {
   const [linkedLoading, setLinkedLoading] = useState(false);
   const [linkedForecast, setLinkedForecast] = useState(null);
   const [linkedReading, setLinkedReading] = useState(null);
-
-  // Performance Comparison (/plants/{id}/compare) state
-  const [comparePlantId, setComparePlantId] = useState('');
-  const [compareLoading, setCompareLoading] = useState(false);
-  const [compareError, setCompareError] = useState('');
-  const [compareResult, setCompareResult] = useState(null);
 
   // Lifecycle & modal states
   const [updatingId, setUpdatingId] = useState(null);
@@ -101,10 +98,6 @@ export function AlertsPage() {
         ]);
         setPlants(plantList);
         setAlerts(alertList);
-        setComparePlantId((prev) => {
-          if (prev && plantList.some((p) => p.plant_id === prev)) return prev;
-          return plantList[0]?.plant_id || '';
-        });
       } catch (err) {
         setError(err);
       } finally {
@@ -249,46 +242,21 @@ export function AlertsPage() {
     }
   };
 
-  const handleRunComparison = async (persistAlert) => {
-    if (!comparePlantId) return;
-    setCompareLoading(true);
-    setCompareError('');
-    try {
-      const res = persistAlert
-        ? await runComparison(comparePlantId, { create_alert: true })
-        : await previewComparison(comparePlantId);
-      setCompareResult(res);
-      addToast({
-        tone: res.deviation_detected ? 'warning' : 'success',
-        title: persistAlert
-          ? res.alert_generated
-            ? 'Deviation Alert Saved'
-            : 'Comparison Complete'
-          : 'Comparison Preview Complete',
-        message: res.reason,
-      });
-      if (res.alert_generated) {
-        await loadData(true);
-      }
-    } catch (err) {
-      setCompareResult(null);
-      setCompareError(err?.message || 'Unable to run predicted vs actual comparison.');
-    } finally {
-      setCompareLoading(false);
-    }
-  };
-
   const selectedPlant = selectedAlert ? plantMap.get(selectedAlert.plant_id) : null;
   const stageIndex = selectedAlert ? LIFECYCLE_STAGES.indexOf(selectedAlert.status) : -1;
 
   return (
     <div className={styles.root}>
       <PageHeader
-        breadcrumb="SECTOR 07 · COMPARISON & ALERTS"
+        breadcrumb="MONITORING & ANALYTICS · ALERTS"
         title="Deviation Alerts & Incidents"
-        subtitle="Compare latest predicted vs. actual solar output, detect operational deviations, and manage alerts from open to resolved."
+        subtitle="Review operational deviation alerts, acknowledge issues, and resolve incidents across solar plants."
         actions={
           <>
+            <Link to="/comparison" className="btn btn-secondary btn-sm">
+              <GitCompareArrows size={14} />
+              <span>Run Comparison</span>
+            </Link>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -314,6 +282,8 @@ export function AlertsPage() {
           </>
         }
       />
+
+      <ModuleSubNav label="Monitoring and Analytics sections" items={MONITORING_TABS} />
 
       {/* Alerts Overview Summary Cards */}
       <section className="grid-kpis" aria-label="Alert summary counts">
@@ -351,98 +321,6 @@ export function AlertsPage() {
           loading={loading}
         />
       </section>
-
-      {/* Predicted vs Actual Comparison Section */}
-      {plants.length > 0 ? (
-        <section className={styles.comparePanel} aria-label="Predicted vs Actual Comparison">
-          <div className={styles.compareTop}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <GitCompareArrows size={17} style={{ color: 'var(--color-accent)' }} />
-              <div>
-                <h2 className={styles.compareTitle}>Predicted vs. Actual Comparison</h2>
-                <p className={styles.compareSub}>
-                  Run a read-only comparison on a plant&apos;s latest forecast and reading, or save an
-                  alert when a deviation is detected.{' '}
-                  <Link to="/readings" className={styles.compareLink}>
-                    Compare specific pairs in Actual Readings →
-                  </Link>
-                </p>
-              </div>
-            </div>
-
-            <div className={styles.compareActions}>
-              <select
-                className={`select-field ${styles.filterSelect}`}
-                aria-label="Select plant for comparison"
-                value={comparePlantId}
-                onChange={(e) => {
-                  setComparePlantId(e.target.value);
-                  setCompareError('');
-                }}
-              >
-                {plants.map((p) => (
-                  <option key={p.plant_id} value={p.plant_id}>
-                    {p.plant_id} — {p.plant_name}
-                  </option>
-                ))}
-              </select>
-
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={!comparePlantId || compareLoading}
-                onClick={() => handleRunComparison(false)}
-              >
-                {compareLoading ? <Loader2 size={13} className="spin" /> : null}
-                <span>Preview Comparison</span>
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={!comparePlantId || compareLoading}
-                onClick={() => handleRunComparison(true)}
-              >
-                <span>Compare &amp; Flag Alert</span>
-              </button>
-            </div>
-          </div>
-
-          {compareError ? (
-            <div className={styles.compareError} role="alert">
-              {compareError}
-            </div>
-          ) : null}
-
-          {compareResult ? (
-            <div className={styles.compareResultGrid}>
-              <div className={styles.compareMetric}>
-                <span className={styles.compareMetricLabel}>Predicted Power</span>
-                <strong className="mono">
-                  {Number(compareResult.predicted_power_kw).toLocaleString()} kW
-                </strong>
-              </div>
-              <div className={styles.compareMetric}>
-                <span className={styles.compareMetricLabel}>Actual Power</span>
-                <strong className="mono">
-                  {Number(compareResult.actual_power_kw).toLocaleString()} kW
-                </strong>
-              </div>
-              <div className={styles.compareMetric}>
-                <span className={styles.compareMetricLabel}>Residual / Deviation</span>
-                <strong className="mono">
-                  {compareResult.residual_kw >= 0 ? '+' : ''}
-                  {compareResult.residual_kw} kW ({compareResult.deviation_percent ?? 0}%)
-                </strong>
-              </div>
-              <div className={styles.compareMetric}>
-                <span className={styles.compareMetricLabel}>Assessment</span>
-                <span className={styles.compareReason}>{compareResult.reason}</span>
-              </div>
-            </div>
-          ) : null}
-        </section>
-      ) : null}
 
       {/* Search, Filters & View Toggle */}
       <section className={styles.toolbar} aria-label="Alert filters">

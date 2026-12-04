@@ -1,114 +1,221 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listAlerts } from '../api/alertsApi';
-import { previewComparison } from '../api/deviationsApi';
 import { fetchAllForecastsInRange } from '../api/forecastsApi';
 import { listPlants } from '../api/plantsApi';
-import { fetchAllReadingsInRange } from '../api/readingsApi';
-import { getSystemHealth } from '../api/systemApi';
-import { getPlantWeather } from '../api/weatherApi';
-import { getPresetDateRange } from '../utils/date';
+import { fetchAllReadingsInRange, listReadings } from '../api/readingsApi';
+import { selectDefaultOperationalPlantId } from '../utils/dashboardSelectors';
+
+const EMPTY_SECTION_ERRORS = {
+  readings: null,
+  forecasts: null,
+  alerts: null,
+};
+
+const SELECTED_PLANT_STORAGE_KEY = 'tejas.overview.selected_plant_id';
+
+function getSavedSelectedPlantId() {
+  try {
+    return globalThis?.sessionStorage?.getItem(SELECTED_PLANT_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveSelectedPlantId(plantId) {
+  try {
+    if (plantId) {
+      globalThis?.sessionStorage?.setItem(SELECTED_PLANT_STORAGE_KEY, String(plantId));
+    } else {
+      globalThis?.sessionStorage?.removeItem(SELECTED_PLANT_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage unavailability (private browsing / restricted environment)
+  }
+}
 
 /**
- * Live backend dashboard data hook using centralized Axios API services,
- * request deduplication/caching, and AbortController cancellation.
+ * Plant-scoped Overview data hook:
+ * 1) Fetches registered plants from GET /plants. Preserves manual plant selection across
+ *    refresh and route navigation; on initial visit selects the plant with the most recent reading.
+ * 2) Fetches readings, forecasts, and alerts strictly for selectedPlantId via Promise.allSettled.
+ * 3) Always settles loading states in finally blocks so skeletons never persist indefinitely.
  */
-export function useDashboardData(dateWindow = '7d') {
-  const [state, setState] = useState({
-    loading: true,
-    error: null,
-    data: null,
-    lastUpdated: null,
+export function useDashboardData() {
+  const [plants, setPlants] = useState([]);
+  const [plantsLoading, setPlantsLoading] = useState(true);
+  const [plantsError, setPlantsError] = useState(null);
+
+  const [selectedPlantId, setSelectedPlantId] = useState(() => getSavedSelectedPlantId());
+
+  const [telemetry, setTelemetry] = useState({
+    readings: [],
+    forecasts: [],
+    alerts: [],
   });
-  const abortRef = useRef(null);
+  const [telemetryLoading, setTelemetryLoading] = useState(false);
+  const [sectionErrors, setSectionErrors] = useState({ ...EMPTY_SECTION_ERRORS });
+  const [lastUpdated, setLastUpdated] = useState(null);
 
-  const loadLive = useCallback(
-    async (force = false) => {
-      if (abortRef.current) {
-        abortRef.current.abort();
+  const mountedRef = useRef(true);
+  const plantsReqRef = useRef(0);
+  const telemetryReqRef = useRef(0);
+  const selectedPlantIdRef = useRef(selectedPlantId);
+
+  const loadPlantTelemetry = useCallback(async (plantId, force = false) => {
+    const reqId = ++telemetryReqRef.current;
+
+    if (!plantId) {
+      if (mountedRef.current) {
+        setTelemetry({ readings: [], forecasts: [], alerts: [] });
+        setSectionErrors({ ...EMPTY_SECTION_ERRORS });
+        setTelemetryLoading(false);
       }
-      const controller = new AbortController();
-      abortRef.current = controller;
+      return;
+    }
 
-      setState((prev) => ({ ...prev, loading: true, error: null }));
+    if (mountedRef.current) {
+      setTelemetryLoading(true);
+    }
 
-      try {
-        const range = getPresetDateRange(dateWindow);
-        const [health, plants, forecasts, readings, alerts] = await Promise.all([
-          getSystemHealth(controller.signal, { force }),
-          listPlants(controller.signal, { force }),
-          fetchAllForecastsInRange(range, controller.signal, { force }),
-          fetchAllReadingsInRange(range, controller.signal, { force }),
-          listAlerts({ limit: 100 }, controller.signal, { force }),
-        ]);
+    try {
+      const [readingsRes, forecastsRes, alertsRes] = await Promise.allSettled([
+        fetchAllReadingsInRange({ plant_id: plantId, pageSize: 500, maxPages: 2 }, undefined, {
+          force,
+        }),
+        fetchAllForecastsInRange({ plant_id: plantId, pageSize: 200, maxPages: 1 }, undefined, {
+          force,
+        }),
+        listAlerts({ plant_id: plantId, limit: 200 }, undefined, { force }),
+      ]);
 
-        if (controller.signal.aborted) return;
+      if (!mountedRef.current || telemetryReqRef.current !== reqId) return;
 
-        // Fetch weather and comparison non-fatally for up to 2 plants
-        const weatherByPlant = {};
-        let comparison = null;
+      const rawReadings =
+        readingsRes.status === 'fulfilled' && Array.isArray(readingsRes.value)
+          ? readingsRes.value
+          : [];
+      const rawForecasts =
+        forecastsRes.status === 'fulfilled' && Array.isArray(forecastsRes.value)
+          ? forecastsRes.value
+          : [];
+      const rawAlerts =
+        alertsRes.status === 'fulfilled' && Array.isArray(alertsRes.value) ? alertsRes.value : [];
 
-        if (plants.length > 0) {
-          const weatherResults = await Promise.allSettled(
-            plants.slice(0, 2).map((p) => getPlantWeather(p.plant_id, controller.signal, { force }))
-          );
-          for (const res of weatherResults) {
-            if (res.status === 'fulfilled' && res.value?.plant_id) {
-              weatherByPlant[res.value.plant_id] = res.value;
-            }
-          }
+      // Defense-in-depth strict isolation by unique plant_id
+      setTelemetry({
+        readings: rawReadings.filter((r) => r.plant_id === plantId),
+        forecasts: rawForecasts.filter((f) => f.plant_id === plantId),
+        alerts: rawAlerts.filter((a) => a.plant_id === plantId),
+      });
+      setSectionErrors({
+        readings: readingsRes.status === 'rejected' ? readingsRes.reason : null,
+        forecasts: forecastsRes.status === 'rejected' ? forecastsRes.reason : null,
+        alerts: alertsRes.status === 'rejected' ? alertsRes.reason : null,
+      });
+      setLastUpdated(new Date().toISOString());
+    } finally {
+      if (mountedRef.current && telemetryReqRef.current === reqId) {
+        setTelemetryLoading(false);
+      }
+    }
+  }, []);
 
-          try {
-            comparison = await previewComparison(plants[0].plant_id, {}, controller.signal);
-          } catch {
-            comparison = null;
-          }
+  const loadPlants = useCallback(async (force = false) => {
+    const reqId = ++plantsReqRef.current;
+
+    if (mountedRef.current) {
+      setPlantsLoading(true);
+      setPlantsError(null);
+    }
+
+    try {
+      const savedId = getSavedSelectedPlantId();
+      const currentOrSavedId = selectedPlantIdRef.current || savedId;
+      // Fetch recent readings in parallel when we don't yet have a confirmed manual selection
+      const recentPromise = currentOrSavedId
+        ? Promise.resolve(null)
+        : listReadings({ limit: 50 }, undefined, { force }).catch(() => []);
+
+      const list = await listPlants(undefined, { force });
+      if (!mountedRef.current || plantsReqRef.current !== reqId) return null;
+
+      const safeList = Array.isArray(list) ? list : [];
+      setPlants(safeList);
+      setPlantsError(null);
+
+      let nextSelectedId = '';
+      if (currentOrSavedId && safeList.some((p) => p.plant_id === currentOrSavedId)) {
+        nextSelectedId = currentOrSavedId;
+      } else {
+        if (savedId && !safeList.some((p) => p.plant_id === savedId)) {
+          saveSelectedPlantId('');
         }
-
-        if (controller.signal.aborted) return;
-
-        setState({
-          loading: false,
-          error: null,
-          lastUpdated: new Date().toISOString(),
-          data: {
-            sourceMode: 'live',
-            health,
-            plants,
-            forecasts,
-            readings,
-            alerts,
-            weatherByPlant,
-            comparison,
-          },
-        });
-      } catch (err) {
-        if (controller.signal.aborted || err?.isCanceled) return;
-        setState({
-          loading: false,
-          error: err,
-          data: null,
-          lastUpdated: null,
-        });
+        let recentReadings = await recentPromise;
+        if (recentReadings === null && safeList.length > 0) {
+          recentReadings = await listReadings({ limit: 50 }, undefined, { force }).catch(() => []);
+        }
+        if (!mountedRef.current || plantsReqRef.current !== reqId) return null;
+        nextSelectedId = selectDefaultOperationalPlantId(safeList, recentReadings || []);
       }
-    },
-    [dateWindow]
-  );
+
+      selectedPlantIdRef.current = nextSelectedId;
+      setSelectedPlantId(nextSelectedId);
+      return safeList;
+    } catch (err) {
+      if (!mountedRef.current || plantsReqRef.current !== reqId) return null;
+      setPlantsError(err);
+      return null;
+    } finally {
+      if (mountedRef.current && plantsReqRef.current === reqId) {
+        setPlantsLoading(false);
+      }
+    }
+  }, []);
 
   useEffect(() => {
-    loadLive(false);
+    mountedRef.current = true;
+    loadPlants(false);
     return () => {
-      if (abortRef.current) {
-        abortRef.current.abort();
-      }
+      mountedRef.current = false;
     };
-  }, [loadLive]);
+  }, [loadPlants]);
 
-  const refresh = useCallback(() => {
-    loadLive(true);
-  }, [loadLive]);
+  useEffect(() => {
+    if (!selectedPlantId) return;
+    loadPlantTelemetry(selectedPlantId, false);
+  }, [selectedPlantId, loadPlantTelemetry]);
+
+  const selectPlant = useCallback((plantId) => {
+    const normalized = plantId ? String(plantId) : '';
+    saveSelectedPlantId(normalized);
+    selectedPlantIdRef.current = normalized;
+    setSelectedPlantId(normalized);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const freshPlants = await loadPlants(true);
+    const activeId = selectedPlantIdRef.current;
+    if (activeId && freshPlants && freshPlants.some((p) => p.plant_id === activeId)) {
+      await loadPlantTelemetry(activeId, true);
+    }
+  }, [loadPlants, loadPlantTelemetry]);
+
+  const selectedPlant = plants.find((p) => p.plant_id === selectedPlantId) || null;
 
   return {
-    ...state,
+    plants,
+    selectedPlantId,
+    selectedPlant,
+    selectPlant,
+    readings: telemetry.readings,
+    forecasts: telemetry.forecasts,
+    alerts: telemetry.alerts,
+    plantsLoading,
+    telemetryLoading,
+    loading: plantsLoading || telemetryLoading,
+    plantsError,
+    sectionErrors,
+    lastUpdated,
     refresh,
   };
 }

@@ -1,6 +1,7 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearApiCache } from '../api/cache';
 import * as alertsApi from '../api/alertsApi';
 import * as deviationsApi from '../api/deviationsApi';
 import * as forecastsApi from '../api/forecastsApi';
@@ -54,6 +55,7 @@ function createMemoryStorage() {
 
 describe('Solar Plant telemetry data-availability status logic', () => {
   beforeEach(() => {
+    clearApiCache();
     vi.restoreAllMocks();
     vi.stubGlobal('localStorage', createMemoryStorage());
     vi.stubGlobal('sessionStorage', createMemoryStorage());
@@ -280,13 +282,15 @@ describe('Solar Plant telemetry data-availability status logic', () => {
     vi.spyOn(plantsApi, 'getPlant').mockResolvedValue(plants[1]);
     vi.spyOn(forecastsApi, 'fetchAllForecastsInRange').mockResolvedValue([]);
     vi.spyOn(forecastsApi, 'listForecasts').mockResolvedValue([]);
-    vi.spyOn(readingsApi, 'fetchAllReadingsInRange').mockResolvedValue(readings);
+    vi.spyOn(readingsApi, 'fetchAllReadingsInRange').mockImplementation(async ({ plant_id } = {}) =>
+      plant_id ? readings.filter((r) => r.plant_id === plant_id) : readings
+    );
     vi.spyOn(readingsApi, 'listReadings').mockResolvedValue(readings);
     vi.spyOn(alertsApi, 'listAlerts').mockResolvedValue([]);
     vi.spyOn(weatherApi, 'getPlantWeather').mockRejectedValue({ status: 404 });
     vi.spyOn(deviationsApi, 'previewComparison').mockRejectedValue({ status: 404 });
 
-    // 1. Overview page
+    // 1. Overview page (plant-specific selector updates badge & timestamp cleanly)
     const overviewView = render(
       <SettingsProvider>
         <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
@@ -294,12 +298,17 @@ describe('Solar Plant telemetry data-availability status logic', () => {
         </MemoryRouter>
       </SettingsProvider>
     );
-    expect(await screen.findByText('Fresh Grid Park')).toBeInTheDocument();
-    expect(screen.getByText('DATA AVAILABLE')).toBeInTheDocument();
-    expect(screen.getByText('STALE DATA')).toBeInTheDocument();
-    expect(screen.getByText('AWAITING DATA')).toBeInTheDocument();
+    expect(await screen.findByText('DATA AVAILABLE')).toBeInTheDocument();
     expect(screen.getByText(formatTimestamp(recentIso))).toBeInTheDocument();
+
+    const selector = screen.getByLabelText('Select Solar Plant');
+    fireEvent.change(selector, { target: { value: 'P-STALE' } });
+    expect(await screen.findByText('STALE DATA')).toBeInTheDocument();
     expect(screen.getByText(formatTimestamp(staleIso))).toBeInTheDocument();
+
+    fireEvent.change(selector, { target: { value: 'P-EMPTY' } });
+    expect(await screen.findByText('AWAITING DATA')).toBeInTheDocument();
+    expect(screen.getByText('No readings recorded')).toBeInTheDocument();
     overviewView.unmount();
 
     // 2. Solar Plants page

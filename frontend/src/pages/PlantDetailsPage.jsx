@@ -343,23 +343,26 @@ export function PlantDetailsPage() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
       <PageHeader
-        eyebrow="SECTOR 02 · ARRAY TELEMETRY"
+        breadcrumb="SOLAR PLANTS · PLANT DETAILS"
         title={plant.plant_name}
         subtitle={`Plant ID: ${plant.plant_id} • Type: ${String(plant.plant_type).replace(/_/g, ' ')}`}
-        breadcrumb={
-          <Link to="/plants" className={styles.breadcrumbLink}>
-            <ArrowLeft size={13} />
-            <span>Back to Plants</span>
-          </Link>
-        }
         actions={
           <div className={styles.headerActions}>
+            <Link to="/plants" className={styles.breadcrumbLink}>
+              <ArrowLeft size={13} />
+              <span>All Plants</span>
+            </Link>
             <StatusIndicator
               tone={PLANT_STATUS_TONE[derivedStatus.status] || 'neutral'}
               label={derivedStatus.status}
               title={derivedStatus.reason}
             />
-            <button type="button" className="btn btn-secondary btn-sm" onClick={refresh}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={refresh}
+              disabled={loading}
+            >
               <RefreshCw size={14} className={loading ? 'spin' : ''} />
               <span>Refresh</span>
             </button>
@@ -379,12 +382,12 @@ export function PlantDetailsPage() {
         }
       />
 
-      {/* Collector Geometry & Azimuth Telemetry Strip */}
+      {/* Panel Orientation & Coordinates */}
       <section className={styles.geometryStrip} aria-label="Collector geometry">
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           <SolarOrientationDial tilt={plant.tilt} azimuth={plant.azimuth} size={64} />
           <div>
-            <span className="eyebrow">HELIOSTAT ORIENTATION</span>
+            <span className="eyebrow">PANEL ORIENTATION</span>
             <div style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700, marginTop: 2 }}>
               Tilt {plant.tilt ?? '—'}° · Azimuth {plant.azimuth ?? '—'}°
             </div>
@@ -551,9 +554,9 @@ export function PlantDetailsPage() {
         <section className={`surface-card ${styles.card}`}>
           <div className={styles.cardHeader}>
             <div>
-              <h2 className={styles.cardTitle}>Automatic ML Prediction</h2>
+              <h2 className={styles.cardTitle}>Current-Conditions Solar Prediction</h2>
               <p className={styles.cardSubtitle}>
-                Computes scaled output using live weather &amp; estimated module temperature
+                Modelled output estimated from live weather and plant capacity
               </p>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -651,7 +654,7 @@ export function PlantDetailsPage() {
           <div>
             <h2 className={styles.cardTitle}>Deviation &amp; Comparison</h2>
             <p className={styles.cardSubtitle}>
-              Compares latest saved forecast against latest actual reading using scaled MAD + relative rules
+              Compares latest saved forecast against latest actual reading using backend deviation rules
             </p>
           </div>
           <button

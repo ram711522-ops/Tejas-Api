@@ -21,6 +21,9 @@ const ForecastsPage = lazy(() =>
 const ActualReadingsPage = lazy(() =>
   import('../pages/ActualReadingsPage').then((m) => ({ default: m.ActualReadingsPage }))
 );
+const ComparisonPage = lazy(() =>
+  import('../pages/ComparisonPage').then((m) => ({ default: m.ComparisonPage }))
+);
 const AnalyticsPage = lazy(() =>
   import('../pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage }))
 );
@@ -42,7 +45,7 @@ function FuturePredictionRedirect() {
 
 function LazyRoute({ children }) {
   return (
-    <Suspense fallback={<LoadingState variant="skeleton" rows={5} message="Loading sector..." />}>
+    <Suspense fallback={<LoadingState variant="skeleton" rows={5} message="Loading view..." />}>
       {children}
     </Suspense>
   );
@@ -78,6 +81,7 @@ export function AppRoutes() {
             </LazyRoute>
           }
         />
+        <Route path="generation" element={<Navigate to="/historical" replace />} />
         <Route
           path="historical"
           element={
@@ -100,6 +104,15 @@ export function AppRoutes() {
           element={
             <LazyRoute>
               <ActualReadingsPage />
+            </LazyRoute>
+          }
+        />
+        <Route path="monitoring" element={<Navigate to="/alerts" replace />} />
+        <Route
+          path="comparison"
+          element={
+            <LazyRoute>
+              <ComparisonPage />
             </LazyRoute>
           }
         />

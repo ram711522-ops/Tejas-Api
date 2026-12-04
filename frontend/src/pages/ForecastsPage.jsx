@@ -445,9 +445,9 @@ export function ForecastsPage() {
   return (
     <div className={styles.root}>
       <PageHeader
-        breadcrumb="SECTOR 04 · FUTURE PREDICTION & FORECASTS"
+        breadcrumb="FORECASTS"
         title="Future Prediction & Forecasts"
-        subtitle="Generate future solar power predictions from Open-Meteo hourly weather at each plant's coordinates, save forecasts to history, and review saved database records."
+        subtitle="Generate modelled future solar generation forecasts from weather predictions, save selected results, and manage forecast history."
         actions={
           <>
             <button

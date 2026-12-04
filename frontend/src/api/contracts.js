@@ -24,6 +24,19 @@ function assertArray(value, label) {
   return value;
 }
 
+function extractArrayPayload(value, label) {
+  if (Array.isArray(value)) {
+    return value;
+  }
+  if (value && typeof value === 'object') {
+    if (Array.isArray(value.value)) return value.value;
+    if (Array.isArray(value.items)) return value.items;
+    if (Array.isArray(value.results)) return value.results;
+    if (Array.isArray(value.data)) return value.data;
+  }
+  return assertArray(value, label);
+}
+
 function assertFiniteNumber(value, field) {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     throw new Error(`${field} must be a finite number.`);
@@ -295,7 +308,7 @@ export function validatePlantResponse(data) {
 }
 
 export function validatePlantListResponse(data) {
-  return assertArray(data, 'plants list').map(validatePlantResponse);
+  return extractArrayPayload(data, 'plants list').map(validatePlantResponse);
 }
 
 export function validateWeatherResponse(data) {
@@ -313,7 +326,7 @@ export function validateForecastResponse(data) {
 }
 
 export function validateForecastListResponse(data) {
-  return assertArray(data, 'forecasts list').map(validateForecastResponse);
+  return extractArrayPayload(data, 'forecasts list').map(validateForecastResponse);
 }
 
 export function validateReadingResponse(data) {
@@ -325,7 +338,7 @@ export function validateReadingResponse(data) {
 }
 
 export function validateReadingListResponse(data) {
-  return assertArray(data, 'readings list').map(validateReadingResponse);
+  return extractArrayPayload(data, 'readings list').map(validateReadingResponse);
 }
 
 export function validateAlertResponse(data) {
@@ -337,7 +350,7 @@ export function validateAlertResponse(data) {
 }
 
 export function validateAlertListResponse(data) {
-  return assertArray(data, 'alerts list').map(validateAlertResponse);
+  return extractArrayPayload(data, 'alerts list').map(validateAlertResponse);
 }
 
 export function validateCompareResponse(data) {

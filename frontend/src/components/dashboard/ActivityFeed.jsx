@@ -1,8 +1,9 @@
-import { Activity, AlertTriangle, CheckCircle2, Zap } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, Cpu, Zap } from 'lucide-react';
 import { formatRelativeTime, formatTimestamp } from '../../utils/date';
 import styles from './ActivityFeed.module.css';
 
 const EVENT_CONFIG = {
+  plant: { icon: Cpu, cls: styles.iconReading },
   alert: { icon: AlertTriangle, cls: styles.iconAlert },
   resolved: { icon: CheckCircle2, cls: styles.iconResolved },
   forecast: { icon: Zap, cls: styles.iconForecast },
@@ -11,17 +12,17 @@ const EVENT_CONFIG = {
 
 export function ActivityFeed({ events = [] }) {
   return (
-    <section className={`surface-card ${styles.panel}`}>
+    <section className={`surface-card ${styles.panel}`} aria-label="Recent Activity">
       <div className={styles.header}>
-        <h3 className={styles.title}>Recent System Activity</h3>
+        <h2 className={styles.title}>Recent Activity</h2>
         <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-          From forecast, reading &amp; alert timestamps
+          Latest recorded system events
         </span>
       </div>
 
       {events.length === 0 ? (
         <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-          No recorded telemetry or alert events in the current dataset.
+          No recorded readings, forecasts, or alert events yet.
         </p>
       ) : (
         <div className={styles.list}>

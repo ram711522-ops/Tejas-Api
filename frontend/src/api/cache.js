@@ -2,6 +2,7 @@
  * Lightweight in-memory TTL response cache & concurrent request deduplication.
  * Prevents duplicate parallel calls to /health, /plants, etc.
  */
+import { resetConnectionState } from './connectionState';
 
 const responseCache = new Map();
 const inflightRequests = new Map();
@@ -54,4 +55,10 @@ export function invalidateApiCache(keyPrefix) {
 export function clearApiCache() {
   responseCache.clear();
   inflightRequests.clear();
+  resetConnectionState();
+  try {
+    globalThis?.sessionStorage?.removeItem('tejas.overview.selected_plant_id');
+  } catch {
+    // Ignore storage unavailability
+  }
 }

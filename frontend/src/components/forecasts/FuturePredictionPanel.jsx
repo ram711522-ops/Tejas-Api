@@ -285,14 +285,13 @@ export function FuturePredictionPanel({
           <span className="eyebrow">SECTION A · GENERATE FUTURE PREDICTION</span>
           <h2 className={styles.title}>Generate Future Prediction</h2>
           <p className={styles.subtitle}>
-            Select a registered solar plant, future date, and local hour to fetch Open-Meteo hourly
-            weather at the plant&apos;s stored coordinates, preview expected output, and save to
-            history.
+            Select a registered solar plant, future date, and local hour to calculate a modelled
+            generation preview from Open-Meteo weather forecasts.
           </p>
         </div>
         <div className={styles.headerBadge}>
           <CalendarClock size={16} style={{ color: 'var(--color-accent)' }} />
-          <span className="mono">Open-Meteo + AI Prediction Engine</span>
+          <span className="mono">Modelled Forecast Engine</span>
         </div>
       </div>
 

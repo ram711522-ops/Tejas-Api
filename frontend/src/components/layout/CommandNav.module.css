@@ -60,7 +60,7 @@
 .navRail {
   display: flex;
   align-items: stretch;
-  gap: 2px;
+  gap: 4px;
   height: 100%;
   overflow-x: auto;
   scrollbar-width: none;
@@ -74,9 +74,9 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 0 9px;
-  font-size: 11.5px;
+  gap: 6px;
+  padding: 0 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-muted);
   white-space: nowrap;
@@ -148,20 +148,6 @@
   color: var(--text-muted);
 }
 
-.clockChip {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-muted);
-  padding: 0 6px;
-  white-space: nowrap;
-}
-
-.healthCluster {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
 /* Mobile Dock + Slide-up Sheet */
 .mobileDock {
   display: none;
@@ -186,27 +172,27 @@
   gap: var(--space-3);
 }
 
-@media (max-width: 1520px) {
-  .clockChip,
+@media (max-width: 1380px) {
   .navCode {
     display: none;
   }
 
   .navItem {
-    padding: 0 8px;
+    padding: 0 9px;
   }
 }
 
-@media (max-width: 1200px) {
+@media (max-width: 1180px) {
   .brandTag,
-  .cmdLabel {
+  .cmdLabel,
+  .kbd {
     display: none;
   }
 }
 
 @media (max-width: 860px) {
   .ribbon {
-    padding: 0 var(--space-4);
+    padding: 0 var(--space-3);
   }
 
   .navRail {
@@ -246,7 +232,7 @@
 }
 
 @media (max-width: 520px) {
-  .healthCluster {
+  .cmdBtn {
     display: none;
   }
 }

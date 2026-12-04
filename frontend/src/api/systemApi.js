@@ -1,21 +1,18 @@
 import { cachedRequest } from './cache';
 import { apiClient } from './client';
 import { API_CONFIG } from './config';
+import {
+  getConnectionSnapshot,
+  recordHealthFailure,
+  recordHealthSuccess,
+  subscribeConnectionState,
+} from './connectionState';
 import { validateHealthResponse } from './contracts';
 
-const healthListeners = new Set();
+export { getConnectionSnapshot };
 
 export function subscribeSystemHealth(listener) {
-  healthListeners.add(listener);
-  return () => {
-    healthListeners.delete(listener);
-  };
-}
-
-function notifyHealthListeners(event) {
-  for (const listener of healthListeners) {
-    listener(event);
-  }
+  return subscribeConnectionState(listener);
 }
 
 export async function getApiRoot(signal) {
@@ -29,9 +26,11 @@ export async function getApiRoot(signal) {
 
 export async function getSystemHealth(_signal, { force = false } = {}) {
   try {
+    let fetchedFresh = false;
     const health = await cachedRequest(
       'system:health',
       async () => {
+        fetchedFresh = true;
         // Do not tie the shared cached /health request to a single mount's AbortSignal;
         // StrictMode double-mounts or route transitions would otherwise cancel inflight
         // health checks for concurrent subscribers like CommandNav.
@@ -43,11 +42,13 @@ export async function getSystemHealth(_signal, { force = false } = {}) {
       },
       { ttlMs: API_CONFIG.healthCacheTtlMs, force }
     );
-    notifyHealthListeners({ data: health, error: null });
+    if (fetchedFresh || !getConnectionSnapshot().lastSuccessAt) {
+      recordHealthSuccess(health);
+    }
     return health;
   } catch (err) {
     if (!err?.isCanceled) {
-      notifyHealthListeners({ data: null, error: err });
+      recordHealthFailure(err);
     }
     throw err;
   }

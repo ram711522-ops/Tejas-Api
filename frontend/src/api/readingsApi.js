@@ -18,15 +18,16 @@ function cleanParams(params = {}) {
   return cleaned;
 }
 
-export async function listReadings(params = {}, signal, { force = false } = {}) {
+export async function listReadings(params = {}, _signal, { force = false } = {}) {
   const query = cleanParams(params);
   const cacheKey = `readings:list:${JSON.stringify(query)}`;
   return cachedRequest(
     cacheKey,
     async () => {
+      // Do not bind shared cached reads to a single mount's AbortSignal so React
+      // StrictMode unmounts cannot cancel an inflight promise shared with remounts.
       const { data } = await apiClient.get('/readings', {
         params: query,
-        signal,
       });
       return validateReadingListResponse(data);
     },

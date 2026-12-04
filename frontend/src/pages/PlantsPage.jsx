@@ -227,7 +227,8 @@ export function PlantsPage() {
           <Link
             to={`/plants/${encodeURIComponent(row.plant.plant_id)}`}
             className="btn btn-ghost btn-sm"
-            title="Inspect plant details"
+            title="View plant details"
+            aria-label={`View details for ${row.plant.plant_id}`}
           >
             <ArrowRight size={14} />
           </Link>
@@ -256,9 +257,9 @@ export function PlantsPage() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
       <PageHeader
-        eyebrow="SECTOR 02 · ASSET FLEET"
+        breadcrumb="SOLAR PLANTS"
         title="Solar Plants"
-        subtitle="Register, configure, and monitor photovoltaic plant installations."
+        subtitle="Register, edit, delete, and inspect photovoltaic plant installations."
         actions={
           <div className={styles.headerActions}>
             <span className={`tabular-nums ${styles.countPill}`}>
@@ -357,7 +358,7 @@ export function PlantsPage() {
         <EmptyState
           icon={Cpu}
           title="No solar plants registered"
-          description="Register your first solar plant to enable weather telemetry, SVR power forecasting, and deviation alerts."
+          description="Register your first solar plant to enable weather lookups, solar power forecasting, and deviation monitoring."
           action={
             <button type="button" className="btn btn-primary" onClick={handleOpenAdd}>
               <Plus size={15} />

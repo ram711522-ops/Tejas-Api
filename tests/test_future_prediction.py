@@ -353,3 +353,197 @@ def test_automatic_prediction_endpoint_preserved(client):
     assert body["timezone"] == "Asia/Kolkata"
     assert body["observed_at_local"] == "2026-11-30T12:00"
     assert "inputs_used" in body
+
+
+def test_daily_hourly_predictions_returns_24_hours_and_peak(client, db_session):
+    today_str = datetime.now(timezone.utc).date().isoformat()
+    mock_daily = {
+        "source": "open-meteo",
+        "date": today_str,
+        "timezone": "Asia/Kolkata",
+        "hours": [
+            {
+                "time_local": f"{today_str}T{h:02d}:00",
+                "hour": h,
+                "ambient_temperature_c": 24.0 + (10.0 if 10 <= h <= 15 else 0.0),
+                "relative_humidity_percent": 50.0,
+                "shortwave_radiation_w_m2": 900.0 if h == 13 else (500.0 if 7 <= h <= 17 else 0.0),
+                "irradiation_kw_m2": 0.9 if h == 13 else (0.5 if 7 <= h <= 17 else 0.0),
+            }
+            for h in range(24)
+        ],
+        "units": {"temperature": "°C", "humidity": "%", "radiation": "W/m²"},
+    }
+
+    counts_before = _table_counts(db_session)
+
+    # Requires auth
+    assert client.get("/plants/CUSTOM01/predict/hourly").status_code == 401
+
+    with patch("api.main.fetch_daily_hourly_weather", return_value=mock_daily):
+        resp = client.get("/plants/CUSTOM01/predict/hourly", auth=AUTH)
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["plant_id"] == "CUSTOM01"
+    assert body["installed_capacity_kw"] == 5000.0
+    assert body["date"] == today_str
+    assert body["timezone"] == "Asia/Kolkata"
+    assert body["preview_only"] is True
+    assert body["status"] == "ok"
+    assert body["valid_hours_count"] == 24
+    assert body["missing_hours_count"] == 0
+    assert body["warning"] is None
+    assert len(body["hourly_predictions"]) == 24
+    assert [item["hour"] for item in body["hourly_predictions"]] == list(range(24))
+    assert all(item["status"] == "predicted" and item["prediction_available"] is True for item in body["hourly_predictions"])
+    assert body["peak_hour"] == 13
+    assert body["peak_time_local"] == f"{today_str}T13:00"
+    assert body["peak_power_kw"] == max(
+        item["predicted_power_kw"] for item in body["hourly_predictions"]
+    )
+    assert all(
+        0.0 <= item["predicted_power_kw"] <= 5000.0
+        for item in body["hourly_predictions"]
+    )
+    # Must never write forecasts or readings
+    assert _table_counts(db_session) == counts_before
+
+
+def test_daily_hourly_predictions_preserves_24_slots_with_partial_missing_weather(client, db_session):
+    today_str = datetime.now(timezone.utc).date().isoformat()
+    hours = []
+    for h in range(24):
+        if h == 12:
+            # Missing irradiation at hour 12
+            hours.append(
+                {
+                    "time_local": f"{today_str}T{h:02d}:00",
+                    "hour": h,
+                    "ambient_temperature_c": 33.0,
+                    "relative_humidity_percent": 40.0,
+                    "shortwave_radiation_w_m2": None,
+                    "irradiation_kw_m2": None,
+                }
+            )
+        elif h == 14:
+            # Missing ambient temperature at hour 14
+            hours.append(
+                {
+                    "time_local": f"{today_str}T{h:02d}:00",
+                    "hour": h,
+                    "ambient_temperature_c": None,
+                    "relative_humidity_percent": 42.0,
+                    "shortwave_radiation_w_m2": 750.0,
+                    "irradiation_kw_m2": 0.75,
+                }
+            )
+        else:
+            hours.append(
+                {
+                    "time_local": f"{today_str}T{h:02d}:00",
+                    "hour": h,
+                    "ambient_temperature_c": 26.0 + (6.0 if h == 13 else 0.0),
+                    "relative_humidity_percent": 50.0,
+                    "shortwave_radiation_w_m2": 900.0 if h == 13 else (400.0 if 7 <= h <= 17 else 0.0),
+                    "irradiation_kw_m2": 0.9 if h == 13 else (0.4 if 7 <= h <= 17 else 0.0),
+                }
+            )
+
+    mock_daily = {
+        "source": "open-meteo",
+        "date": today_str,
+        "timezone": "America/New_York",
+        "hours": hours,
+        "units": {"temperature": "°C", "humidity": "%", "radiation": "W/m²"},
+    }
+
+    counts_before = _table_counts(db_session)
+    with patch("api.main.fetch_daily_hourly_weather", return_value=mock_daily):
+        resp = client.get("/plants/CUSTOM01/predict/hourly", auth=AUTH)
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["timezone"] == "America/New_York"
+    assert body["preview_only"] is True
+    assert body["status"] == "partial_weather_data"
+    assert body["valid_hours_count"] == 22
+    assert body["missing_hours_count"] == 2
+    assert body["warning"] is not None
+    assert len(body["hourly_predictions"]) == 24
+    assert [item["hour"] for item in body["hourly_predictions"]] == list(range(24))
+
+    slot_12 = body["hourly_predictions"][12]
+    assert slot_12["status"] == "missing_weather_data"
+    assert slot_12["prediction_available"] is False
+    assert slot_12["missing_fields"] == ["irradiation_kw_m2"]
+    assert slot_12["predicted_power_kw"] is None
+    assert slot_12["module_temperature_c"] is None
+
+    slot_14 = body["hourly_predictions"][14]
+    assert slot_14["status"] == "missing_weather_data"
+    assert slot_14["prediction_available"] is False
+    assert slot_14["missing_fields"] == ["ambient_temperature_c"]
+    assert slot_14["predicted_power_kw"] is None
+
+    valid_items = [item for item in body["hourly_predictions"] if item["prediction_available"]]
+    assert len(valid_items) == 22
+    assert body["peak_hour"] == 13
+    assert body["peak_power_kw"] == max(item["predicted_power_kw"] for item in valid_items)
+    assert _table_counts(db_session) == counts_before
+
+
+def test_daily_hourly_predictions_handles_no_valid_predictions(client, db_session):
+    today_str = datetime.now(timezone.utc).date().isoformat()
+    mock_daily = {
+        "source": "open-meteo",
+        "date": today_str,
+        "timezone": "Asia/Kolkata",
+        "hours": [
+            {
+                "time_local": f"{today_str}T{h:02d}:00",
+                "hour": h,
+                "ambient_temperature_c": None,
+                "relative_humidity_percent": 50.0,
+                "shortwave_radiation_w_m2": None,
+                "irradiation_kw_m2": None,
+            }
+            for h in range(24)
+        ],
+        "units": {"temperature": "°C", "humidity": "%", "radiation": "W/m²"},
+    }
+
+    counts_before = _table_counts(db_session)
+    with patch("api.main.fetch_daily_hourly_weather", return_value=mock_daily):
+        resp = client.get("/plants/TEJAS001/predict/hourly", auth=AUTH)
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["timezone"] == "Asia/Kolkata"
+    assert body["preview_only"] is True
+    assert body["status"] == "no_valid_predictions"
+    assert body["valid_hours_count"] == 0
+    assert body["missing_hours_count"] == 24
+    assert body["peak_power_kw"] is None
+    assert body["peak_hour"] is None
+    assert body["peak_time_local"] is None
+    assert body["warning"] is not None
+    assert len(body["hourly_predictions"]) == 24
+    assert all(
+        item["status"] == "missing_weather_data"
+        and item["prediction_available"] is False
+        and item["predicted_power_kw"] is None
+        for item in body["hourly_predictions"]
+    )
+    assert _table_counts(db_session) == counts_before
+
+
+def test_daily_hourly_predictions_unknown_plant_and_weather_error(client):
+    assert client.get("/plants/MISSING99/predict/hourly", auth=AUTH).status_code == 404
+
+    with patch(
+        "api.main.fetch_daily_hourly_weather",
+        side_effect=WeatherServiceError("Weather service timed out.", 504),
+    ):
+        resp = client.get("/plants/TEJAS001/predict/hourly", auth=AUTH)
+    assert resp.status_code == 504

@@ -728,3 +728,78 @@ def test_unavailable_verification_preserves_existing_active_alert(client, db_ses
     assert existing_alert is not None
     assert existing_alert.status == "open"
     assert existing_alert.resolved_at is None
+
+
+def test_compare_rejects_mismatched_plant_out_of_window_and_future_forecasts_without_alerts(
+    client, db_session
+):
+    reading_utc = datetime(2026, 12, 5, 7, 30, 0, tzinfo=timezone.utc)
+    # Forecast for a DIFFERENT plant (KMIT77) at the exact same timestamp
+    other_plant_forecast = Forecast(
+        plant_id="KMIT77",
+        forecast_timestamp=reading_utc.replace(tzinfo=None),
+        predicted_power_kw=900.0,
+        source="ml_model",
+    )
+    # Forecast for TEJAS001 that is 120 minutes away (outside +/-30 min tolerance)
+    stale_forecast = Forecast(
+        plant_id="TEJAS001",
+        forecast_timestamp=(reading_utc - timedelta(minutes=120)).replace(tzinfo=None),
+        predicted_power_kw=4000.0,
+        source="ml_model",
+    )
+    # Future forecast for tomorrow
+    future_forecast = Forecast(
+        plant_id="TEJAS001",
+        forecast_timestamp=(datetime.now(timezone.utc) + timedelta(days=1)).replace(tzinfo=None),
+        predicted_power_kw=4000.0,
+        source="ml_model",
+    )
+    reading = Reading(
+        plant_id="TEJAS001",
+        timestamp=reading_utc.replace(tzinfo=None),
+        ambient_temperature=30.0,
+        module_temperature=44.0,
+        irradiation=0.78,
+        actual_power_kw=800.0,
+        source="scada",
+    )
+    db_session.add_all([other_plant_forecast, stale_forecast, future_forecast, reading])
+    db_session.commit()
+
+    # 1. Mismatched plant forecast_id -> 404
+    resp_mismatch = client.post(
+        "/plants/TEJAS001/compare",
+        auth=AUTH,
+        json={"forecast_id": other_plant_forecast.id, "reading_id": reading.id, "create_alert": True},
+    )
+    assert resp_mismatch.status_code == 404
+
+    # 2. Explicit out-of-window forecast (120 min apart) -> within_tolerance=False, NO deviation, NO alert
+    resp_stale = client.post(
+        "/plants/TEJAS001/compare",
+        auth=AUTH,
+        json={"forecast_id": stale_forecast.id, "reading_id": reading.id, "create_alert": True},
+    )
+    assert resp_stale.status_code == 200
+    stale_body = resp_stale.json()
+    assert stale_body["within_tolerance"] is False
+    assert stale_body["time_gap_minutes"] == 120
+    assert stale_body["deviation_detected"] is False
+    assert stale_body["alert_generated"] is False
+    assert stale_body["alert"] is None
+
+    # 3. Future forecast passed explicitly -> NO deviation, NO alert
+    resp_future = client.post(
+        "/plants/TEJAS001/compare",
+        auth=AUTH,
+        json={"forecast_id": future_forecast.id, "reading_id": reading.id, "create_alert": True},
+    )
+    assert resp_future.status_code == 200
+    future_body = resp_future.json()
+    assert future_body["deviation_detected"] is False
+    assert future_body["alert_generated"] is False
+    assert future_body["alert"] is None
+
+    # Confirm zero false alerts were persisted
+    assert db_session.scalar(select(func.count()).select_from(Alert)) == 0

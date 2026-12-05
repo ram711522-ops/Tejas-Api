@@ -243,9 +243,14 @@ def find_closest_forecast_within_window(
     best_forecast: Optional[Forecast] = None
     best_diff_seconds: Optional[float] = None
     max_diff_seconds = tolerance_minutes * 60.0
+    max_allowed_forecast_utc = datetime.now(timezone.utc) + timedelta(
+        minutes=tolerance_minutes
+    )
 
     for cand in candidates:
         cand_utc = _db_to_utc(cand.forecast_timestamp)
+        if cand_utc > max_allowed_forecast_utc:
+            continue
         diff_seconds = abs((cand_utc - target_utc).total_seconds())
         if diff_seconds <= max_diff_seconds + 1e-6:
             if (
@@ -434,11 +439,38 @@ def compare_and_alert(
     quality = assess_reading_data_quality(plant, reading)
     evaluation = evaluate_deviation(plant, forecast, reading)
 
+    within_tol = (
+        gap_minutes <= FORECAST_MATCH_TOLERANCE_MINUTES
+        if gap_minutes is not None
+        else False
+    )
+    is_future_forecast = _db_to_utc(forecast.forecast_timestamp) > (
+        datetime.now(timezone.utc) + timedelta(minutes=FORECAST_MATCH_TOLERANCE_MINUTES)
+    )
+
     alert_obj: Optional[Alert] = None
     alert_generated = False
     reason = evaluation["reason"]
+    deviation_detected = evaluation["deviation_detected"]
+    severity = evaluation["severity"]
 
-    if quality["has_warning"]:
+    if is_future_forecast:
+        deviation_detected = False
+        severity = None
+        reason = (
+            f"Forecast #{forecast.id} is for a future timestamp and cannot be compared "
+            "against an actual reading."
+        )[:255]
+    elif not within_tol:
+        deviation_detected = False
+        severity = None
+        reason = (
+            f"Forecast #{forecast.id} and reading #{reading.id} are {gap_minutes} minutes apart "
+            f"(outside ±{FORECAST_MATCH_TOLERANCE_MINUTES}-minute tolerance); comparison skipped."
+        )[:255]
+    elif quality["has_warning"]:
+        deviation_detected = False
+        severity = None
         reason = f"DATA QUALITY WARNING: {' '.join(quality['reasons'])}"[:255]
         if create_alert:
             _resolve_active_alerts_for_reading(db, plant_id, reading.id)
@@ -477,8 +509,6 @@ def compare_and_alert(
     elif create_alert:
         _resolve_active_alerts_for_reading(db, plant_id, reading.id)
 
-    within_tol = gap_minutes <= FORECAST_MATCH_TOLERANCE_MINUTES if gap_minutes is not None else None
-
     return CompareResponse(
         plant_id=plant.plant_id,
         plant_name=plant.plant_name,
@@ -494,8 +524,8 @@ def compare_and_alert(
         deviation_percent=evaluation["deviation_percent"],
         daytime=evaluation["daytime"],
         threshold_kw=evaluation["threshold_kw"],
-        deviation_detected=False if quality["has_warning"] else evaluation["deviation_detected"],
-        severity=None if quality["has_warning"] else evaluation["severity"],
+        deviation_detected=deviation_detected,
+        severity=severity,
         reason=reason,
         alert_generated=alert_generated,
         alert=AlertResponse.model_validate(alert_obj) if alert_obj is not None else None,

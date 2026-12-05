@@ -9,6 +9,7 @@ import requests
 from weather.service import (
     WeatherServiceError,
     fetch_current_weather,
+    fetch_daily_hourly_weather,
     fetch_hourly_weather,
 )
 
@@ -153,3 +154,45 @@ def test_fetch_current_weather_preserved():
         result = fetch_current_weather(18.5, 73.8)
     assert result["observed_at_local"] == "2026-11-30T12:00"
     assert result["irradiation_kw_m2"] == 0.6
+
+
+def test_fetch_daily_hourly_weather_returns_24_slots():
+    today_str = datetime.now(timezone.utc).date().isoformat()
+    payload = {
+        "timezone": "Asia/Kolkata",
+        "hourly": {
+            "time": [f"{today_str}T{h:02d}:00" for h in range(24)],
+            "temperature_2m": [25.0 + (h % 8) for h in range(24)],
+            "relative_humidity_2m": [50 for _ in range(24)],
+            "shortwave_radiation": [800.0 if h == 12 else 100.0 for h in range(24)],
+        },
+        "hourly_units": {"temperature_2m": "°C", "relative_humidity_2m": "%", "shortwave_radiation": "W/m²"},
+    }
+    with patch("weather.service.requests.get", return_value=_mock_response(200, payload)) as mock_get:
+        result = fetch_daily_hourly_weather(18.5, 73.8)
+    assert mock_get.call_args.kwargs["params"]["forecast_days"] == 1
+    assert result["date"] == today_str
+    assert result["timezone"] == "Asia/Kolkata"
+    assert len(result["hours"]) == 24
+    assert result["hours"][12]["irradiation_kw_m2"] == 0.8
+
+
+def test_fetch_daily_hourly_weather_pads_missing_slots_to_24():
+    today_str = datetime.now(timezone.utc).date().isoformat()
+    payload = {
+        "timezone": "Asia/Kolkata",
+        "hourly": {
+            "time": [f"{today_str}T10:00", f"{today_str}T12:00"],
+            "temperature_2m": [30.0, 32.0],
+            "relative_humidity_2m": [45, 40],
+            "shortwave_radiation": [600.0, 850.0],
+        },
+        "hourly_units": {},
+    }
+    with patch("weather.service.requests.get", return_value=_mock_response(200, payload)):
+        result = fetch_daily_hourly_weather(18.5, 73.8)
+    assert len(result["hours"]) == 24
+    assert [h["hour"] for h in result["hours"]] == list(range(24))
+    assert result["hours"][10]["ambient_temperature_c"] == 30.0
+    assert result["hours"][11]["ambient_temperature_c"] is None
+    assert result["hours"][11]["irradiation_kw_m2"] is None

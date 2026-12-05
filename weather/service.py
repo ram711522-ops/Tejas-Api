@@ -238,3 +238,119 @@ def fetch_hourly_weather(
             "radiation": units.get("shortwave_radiation", "W/m²"),
         },
     }
+
+
+def fetch_daily_hourly_weather(
+    latitude,
+    longitude,
+    target_date: date | str | None = None,
+) -> dict:
+    """Fetch all 24 hourly Open-Meteo weather slots for a plant's local day."""
+    lat, lon = _validate_coordinates(latitude, longitude)
+
+    parsed_date: date | None = None
+    if isinstance(target_date, str):
+        try:
+            parsed_date = date.fromisoformat(target_date.strip())
+        except ValueError:
+            raise WeatherServiceError(
+                "Target date must be a valid YYYY-MM-DD date.", 422
+            ) from None
+    elif isinstance(target_date, date):
+        parsed_date = target_date
+    elif target_date is not None:
+        raise WeatherServiceError("Target date must be a valid YYYY-MM-DD date.", 422)
+
+    params = {
+        "latitude": lat,
+        "longitude": lon,
+        "hourly": "temperature_2m,relative_humidity_2m,shortwave_radiation",
+        "timezone": "auto",
+    }
+    if parsed_date is not None:
+        date_str = parsed_date.isoformat()
+        params["start_date"] = date_str
+        params["end_date"] = date_str
+    else:
+        params["forecast_days"] = 1
+
+    body = _request_open_meteo(params, target_date=parsed_date)
+
+    hourly = body.get("hourly")
+    if not isinstance(hourly, dict):
+        logger.warning("Open-Meteo daily hourly payload missing 'hourly' object")
+        raise WeatherServiceError("Weather service returned invalid hourly data.", 502)
+
+    times = hourly.get("time")
+    temps = hourly.get("temperature_2m")
+    humidities = hourly.get("relative_humidity_2m")
+    radiations = hourly.get("shortwave_radiation")
+    units = body.get("hourly_units") if isinstance(body.get("hourly_units"), dict) else {}
+
+    if not isinstance(times, list) or not isinstance(temps, list) or not isinstance(radiations, list):
+        raise WeatherServiceError("Weather service returned incomplete hourly series.", 502)
+
+    slots_by_hour: dict[int, dict] = {}
+    first_date: str | None = None
+    for idx, time_str in enumerate(times):
+        if not isinstance(time_str, str) or "T" not in time_str:
+            continue
+        date_part, time_part = time_str.split("T", 1)
+        if first_date is None and date_part:
+            first_date = date_part
+        try:
+            hour_val = int(time_part.split(":", 1)[0])
+        except ValueError:
+            continue
+        if not (0 <= hour_val <= 23) or hour_val in slots_by_hour:
+            continue
+
+        temp = _clean_number(temps[idx]) if idx < len(temps) else None
+        hum = (
+            _clean_number(humidities[idx])
+            if isinstance(humidities, list) and idx < len(humidities)
+            else None
+        )
+        rad = _clean_number(radiations[idx]) if idx < len(radiations) else None
+
+        slots_by_hour[hour_val] = {
+            "time_local": time_str,
+            "hour": hour_val,
+            "ambient_temperature_c": temp,
+            "relative_humidity_percent": hum,
+            "shortwave_radiation_w_m2": rad,
+            "irradiation_kw_m2": round(rad / 1000, 4) if rad is not None else None,
+        }
+
+    if not slots_by_hour:
+        raise WeatherServiceError(
+            "Weather service returned no usable hourly slots.", 502
+        )
+
+    resolved_date = parsed_date.isoformat() if parsed_date is not None else first_date
+    hours = [
+        slots_by_hour.get(
+            h,
+            {
+                "time_local": f"{resolved_date}T{h:02d}:00",
+                "hour": h,
+                "ambient_temperature_c": None,
+                "relative_humidity_percent": None,
+                "shortwave_radiation_w_m2": None,
+                "irradiation_kw_m2": None,
+            },
+        )
+        for h in range(24)
+    ]
+
+    return {
+        "source": "open-meteo",
+        "date": resolved_date,
+        "timezone": body.get("timezone"),
+        "hours": hours,
+        "units": {
+            "temperature": units.get("temperature_2m", "°C"),
+            "humidity": units.get("relative_humidity_2m", "%"),
+            "radiation": units.get("shortwave_radiation", "W/m²"),
+        },
+    }

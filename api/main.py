@@ -43,6 +43,7 @@ from weather.router import router as weather_router
 from weather.service import (
     WeatherServiceError,
     fetch_current_weather,
+    fetch_daily_hourly_weather,
     fetch_hourly_weather,
 )
 
@@ -629,6 +630,157 @@ def future_prediction(
 ):
     """Read-only future solar power preview for a plant, date, and hour. Does NOT save anything."""
     return _compute_future_prediction(plant_id, target_date, target_hour, db)
+
+
+def _compute_daily_hourly_predictions(
+    plant_id: str,
+    target_date: date | None,
+    db: Session,
+) -> dict:
+    """Compute hourly solar power predictions for a plant's day and identify peak hour/power."""
+    plant_info = _load_plant_for_prediction(plant_id, db)
+    plant_name = plant_info["plant_name"]
+    latitude = plant_info["latitude"]
+    longitude = plant_info["longitude"]
+    capacity_kw = plant_info["capacity_kw"]
+
+    try:
+        daily = fetch_daily_hourly_weather(latitude, longitude, target_date)
+    except WeatherServiceError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.message)
+
+    slots_by_hour = {
+        slot["hour"]: slot
+        for slot in daily["hours"]
+        if isinstance(slot.get("hour"), int) and 0 <= slot["hour"] <= 23
+    }
+
+    hourly_predictions: list[dict] = []
+    for hour in range(24):
+        slot = slots_by_hour.get(
+            hour,
+            {
+                "hour": hour,
+                "time_local": f"{daily['date']}T{hour:02d}:00",
+                "ambient_temperature_c": None,
+                "relative_humidity_percent": None,
+                "shortwave_radiation_w_m2": None,
+                "irradiation_kw_m2": None,
+            },
+        )
+        ambient = slot.get("ambient_temperature_c")
+        irradiation = slot.get("irradiation_kw_m2")
+
+        missing_fields: list[str] = []
+        if ambient is None:
+            missing_fields.append("ambient_temperature_c")
+        if irradiation is None:
+            missing_fields.append("irradiation_kw_m2")
+
+        if missing_fields:
+            hourly_predictions.append(
+                {
+                    "hour": hour,
+                    "time_local": slot.get("time_local") or f"{daily['date']}T{hour:02d}:00",
+                    "status": "missing_weather_data",
+                    "prediction_available": False,
+                    "missing_fields": missing_fields,
+                    "detail": "Incomplete weather data for this hour; prediction skipped.",
+                    "ambient_temperature_c": ambient,
+                    "relative_humidity_percent": slot.get("relative_humidity_percent"),
+                    "shortwave_radiation_w_m2": slot.get("shortwave_radiation_w_m2"),
+                    "irradiation_kw_m2": irradiation,
+                    "module_temperature_c": None,
+                    "predicted_power_kw": None,
+                    "capacity_factor": None,
+                    "prediction_exceeds_capacity": None,
+                }
+            )
+            continue
+
+        pred = _run_scaled_prediction(
+            plant_id=plant_id,
+            capacity_kw=capacity_kw,
+            ambient=ambient,
+            irradiation=irradiation,
+            hour_decimal=float(hour),
+        )
+        hourly_predictions.append(
+            {
+                "hour": hour,
+                "time_local": slot.get("time_local") or f"{daily['date']}T{hour:02d}:00",
+                "status": "predicted",
+                "prediction_available": True,
+                "missing_fields": [],
+                "detail": None,
+                "ambient_temperature_c": ambient,
+                "relative_humidity_percent": slot.get("relative_humidity_percent"),
+                "shortwave_radiation_w_m2": slot.get("shortwave_radiation_w_m2"),
+                "irradiation_kw_m2": irradiation,
+                "module_temperature_c": round(pred["module_temperature"], 2),
+                "predicted_power_kw": round(pred["limited_prediction"], 2),
+                "capacity_factor": round(pred["capacity_factor"], 4),
+                "prediction_exceeds_capacity": pred["prediction_exceeds_capacity"],
+            }
+        )
+
+    valid_predictions = [
+        item for item in hourly_predictions if item["prediction_available"]
+    ]
+    valid_count = len(valid_predictions)
+    missing_count = len(hourly_predictions) - valid_count
+
+    if valid_predictions:
+        peak_entry = max(valid_predictions, key=lambda item: item["predicted_power_kw"])
+        peak_power_kw = peak_entry["predicted_power_kw"]
+        peak_hour = peak_entry["hour"]
+        peak_time_local = peak_entry["time_local"]
+        overall_status = "ok" if missing_count == 0 else "partial_weather_data"
+        warning = (
+            f"Weather data was incomplete for {missing_count} hour(s); those slots were marked as missing_weather_data."
+            if missing_count > 0
+            else None
+        )
+    else:
+        peak_power_kw = None
+        peak_hour = None
+        peak_time_local = None
+        overall_status = "no_valid_predictions"
+        warning = "Weather data was incomplete for all 24 hours; no valid hourly predictions could be generated."
+
+    return {
+        "plant_id": plant_id,
+        "plant_name": plant_name,
+        "installed_capacity_kw": round(capacity_kw, 2),
+        "date": daily["date"],
+        "timezone": daily["timezone"],
+        "weather_source": daily["source"],
+        "model_version": MODEL_VERSION,
+        "status": overall_status,
+        "valid_hours_count": valid_count,
+        "missing_hours_count": missing_count,
+        "warning": warning,
+        "peak_power_kw": peak_power_kw,
+        "peak_hour": peak_hour,
+        "peak_time_local": peak_time_local,
+        "hourly_predictions": hourly_predictions,
+        "preview_only": True,
+    }
+
+
+@app.get("/plants/{plant_id}/predict/hourly")
+def hourly_predictions(
+    plant_id: str,
+    target_date: date | None = Query(
+        default=None,
+        alias="date",
+        description="Optional local date (YYYY-MM-DD); defaults to current day",
+    ),
+    db: Session = Depends(get_db),
+    _: str = Depends(authenticate_user),
+):
+    """Read-only 24-hour predictions for a plant with peak power and peak hour. Does NOT save anything."""
+    return _compute_daily_hourly_predictions(plant_id, target_date, db)
 
 
 @app.post("/plants/{plant_id}/predict/automatic", status_code=201)

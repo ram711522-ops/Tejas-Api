@@ -87,7 +87,7 @@ button {
   color: var(--text-muted);
 }
 
-/* Precision Architectural Panel (sharp corners + hairline border + subtle corner tick) */
+/* Precision Architectural Panel */
 .surface-card {
   position: relative;
   background-color: var(--bg-surface);
@@ -209,7 +209,6 @@ button {
   border: 0;
 }
 
-/* Shimmer & Solar Animations */
 @keyframes shimmer-skeleton {
   0% {
     background-position: 200% 0;

@@ -1,12 +1,12 @@
-import { cachedRequest, invalidateApiCache } from './cache';
-import { apiClient } from './client';
-import { API_CONFIG } from './config';
+import { cachedRequest, invalidateApiCache } from './cache.js';
+import { apiClient } from './client.js';
+import { API_CONFIG } from './config.js';
 import {
   sanitizeReadingCreate,
   sanitizeReadingUpdate,
   validateReadingListResponse,
   validateReadingResponse,
-} from './contracts';
+} from './contracts.js';
 
 function cleanParams(params = {}) {
   const cleaned = {};
@@ -24,11 +24,7 @@ export async function listReadings(params = {}, _signal, { force = false } = {})
   return cachedRequest(
     cacheKey,
     async () => {
-      // Do not bind shared cached reads to a single mount's AbortSignal so React
-      // StrictMode unmounts cannot cancel an inflight promise shared with remounts.
-      const { data } = await apiClient.get('/readings', {
-        params: query,
-      });
+      const { data } = await apiClient.get('/readings', { params: query });
       return validateReadingListResponse(data);
     },
     { ttlMs: API_CONFIG.defaultCacheTtlMs, force }
@@ -63,6 +59,9 @@ export async function createReading(payload) {
   const cleanPayload = sanitizeReadingCreate(payload);
   const { data } = await apiClient.post('/readings', cleanPayload);
   invalidateApiCache('readings:');
+  if (data?.verification?.alert_generated) {
+    invalidateApiCache('alerts:');
+  }
   return validateReadingResponse(data);
 }
 
@@ -70,6 +69,9 @@ export async function updateReading(readingId, payload) {
   const cleanPayload = sanitizeReadingUpdate(payload);
   const { data } = await apiClient.put(`/readings/${readingId}`, cleanPayload);
   invalidateApiCache('readings:');
+  if (data?.verification?.alert_generated) {
+    invalidateApiCache('alerts:');
+  }
   return validateReadingResponse(data);
 }
 

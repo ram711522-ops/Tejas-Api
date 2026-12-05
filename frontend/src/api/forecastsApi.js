@@ -1,12 +1,12 @@
-import { cachedRequest, invalidateApiCache } from './cache';
-import { apiClient } from './client';
-import { API_CONFIG } from './config';
+import { cachedRequest, invalidateApiCache } from './cache.js';
+import { apiClient } from './client.js';
+import { API_CONFIG } from './config.js';
 import {
   sanitizeForecastCreate,
   sanitizeForecastUpdate,
   validateForecastListResponse,
   validateForecastResponse,
-} from './contracts';
+} from './contracts.js';
 
 function cleanParams(params = {}) {
   const cleaned = {};
@@ -24,10 +24,7 @@ export async function listForecasts(params = {}, _signal, { force = false } = {}
   return cachedRequest(
     cacheKey,
     async () => {
-      // Do not bind shared cached reads to a single mount's AbortSignal.
-      const { data } = await apiClient.get('/forecasts', {
-        params: query,
-      });
+      const { data } = await apiClient.get('/forecasts', { params: query });
       return validateForecastListResponse(data);
     },
     { ttlMs: API_CONFIG.defaultCacheTtlMs, force }

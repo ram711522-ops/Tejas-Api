@@ -1,19 +1,17 @@
-import { cachedRequest, invalidateApiCache } from './cache';
-import { apiClient } from './client';
-import { API_CONFIG } from './config';
+import { cachedRequest, invalidateApiCache } from './cache.js';
+import { apiClient } from './client.js';
+import { API_CONFIG } from './config.js';
 import {
   sanitizePlantCreate,
   sanitizePlantUpdate,
   validatePlantListResponse,
   validatePlantResponse,
-} from './contracts';
+} from './contracts.js';
 
 export async function listPlants(_signal, { force = false } = {}) {
   return cachedRequest(
     'plants:list',
     async () => {
-      // Do not bind shared cached plant fetches to a single mount's AbortSignal;
-      // StrictMode unmounts or route transitions would otherwise cancel the inflight request.
       const { data } = await apiClient.get('/plants');
       return validatePlantListResponse(data);
     },

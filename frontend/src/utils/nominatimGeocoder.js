@@ -1,9 +1,5 @@
 /**
  * Free OpenStreetMap Nominatim search & reverse-geocoding helper.
- * Respects Nominatim Usage Policy:
- * - Minimum 1.1s spacing between outbound requests
- * - Client-side response cache to avoid duplicate queries
- * - AbortController support for cancelling superseded lookups
  */
 
 const NOMINATIM_BASE = 'https://nominatim.openstreetmap.org';
@@ -71,9 +67,7 @@ export async function searchNominatimPlaces(query, { signal, limit = 5 } = {}) {
 
   const resp = await fetch(`${NOMINATIM_BASE}/search?${params.toString()}`, {
     method: 'GET',
-    headers: {
-      Accept: 'application/json',
-    },
+    headers: { Accept: 'application/json' },
     signal,
   });
 
@@ -124,9 +118,7 @@ export async function reverseGeocodeNominatim(latitude, longitude, { signal } = 
 
     const resp = await fetch(`${NOMINATIM_BASE}/reverse?${params.toString()}`, {
       method: 'GET',
-      headers: {
-        Accept: 'application/json',
-      },
+      headers: { Accept: 'application/json' },
       signal,
     });
 
@@ -141,10 +133,4 @@ export async function reverseGeocodeNominatim(latitude, longitude, { signal } = 
   } catch {
     return null;
   }
-}
-
-export function resetNominatimCachesForTests() {
-  lastRequestAt = 0;
-  searchCache.clear();
-  reverseCache.clear();
 }

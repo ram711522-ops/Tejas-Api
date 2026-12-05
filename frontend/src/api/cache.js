@@ -1,8 +1,4 @@
-/**
- * Lightweight in-memory TTL response cache & concurrent request deduplication.
- * Prevents duplicate parallel calls to /health, /plants, etc.
- */
-import { resetConnectionState } from './connectionState';
+import { resetConnectionState } from './connectionState.js';
 
 const responseCache = new Map();
 const inflightRequests = new Map();

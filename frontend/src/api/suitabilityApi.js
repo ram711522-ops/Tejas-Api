@@ -1,10 +1,7 @@
-import { cachedRequest } from './cache';
-import { apiClient } from './client';
-import { API_CONFIG } from './config';
+import { cachedRequest } from './cache.js';
+import { apiClient } from './client.js';
+import { API_CONFIG } from './config.js';
 
-/**
- * Fetch available Indian states and districts for on-demand suitability screening.
- */
 export async function getSuitabilityRegions(_signal, { force = false } = {}) {
   return cachedRequest(
     'suitability:regions',
@@ -16,9 +13,6 @@ export async function getSuitabilityRegions(_signal, { force = false } = {}) {
   );
 }
 
-/**
- * Trigger on-demand multi-source solar site suitability screening for a district.
- */
 export async function analyzeSiteSuitability(
   { state, district, desired_capacity_mw = null },
   signal

@@ -14,14 +14,17 @@
   --bg-surface: #131e33;
   --bg-surface-muted: #19263e;
   --bg-surface-elevated: #20314f;
+  --bg-elevated: #20314f;
   --bg-glass: rgba(13, 21, 38, 0.86);
   --bg-overlay: rgba(8, 13, 24, 0.78);
   --grid-line: rgba(148, 163, 184, 0.055);
 
   /* Architectural Hairlines */
   --border-subtle: rgba(186, 204, 230, 0.12);
+  --border-default: rgba(186, 204, 230, 0.16);
   --border-strong: rgba(186, 204, 230, 0.24);
   --border-accent: rgba(245, 158, 11, 0.45);
+  --amber-400: #fbbf24;
 
   /* Typography Hierarchy */
   --text-primary: #f4f7fc;
@@ -113,13 +116,16 @@
   --bg-surface: #ffffff;
   --bg-surface-muted: #e9eef6;
   --bg-surface-elevated: #ffffff;
+  --bg-elevated: #ffffff;
   --bg-glass: rgba(255, 255, 255, 0.88);
   --bg-overlay: rgba(15, 23, 42, 0.56);
   --grid-line: rgba(15, 23, 42, 0.04);
 
   --border-subtle: rgba(15, 23, 42, 0.11);
+  --border-default: rgba(15, 23, 42, 0.16);
   --border-strong: rgba(15, 23, 42, 0.24);
   --border-accent: rgba(217, 119, 6, 0.45);
+  --amber-400: #d97706;
 
   --text-primary: #0f141c;
   --text-secondary: #3e4a5e;

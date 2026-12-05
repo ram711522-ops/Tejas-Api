@@ -1,8 +1,3 @@
-/**
- * Shared connection and authentication state across API client and health subscribers.
- * Kept separate from systemApi.js and client.js to avoid circular imports.
- */
-
 const listeners = new Set();
 
 let state = {
@@ -58,19 +53,13 @@ export function recordHealthFailure(error, checkedAt = new Date().toISOString())
 
 export function reportProtectedAuthError() {
   if (state.authRequired) return;
-  state = {
-    ...state,
-    authRequired: true,
-  };
+  state = { ...state, authRequired: true };
   emit();
 }
 
 export function reportProtectedAuthSuccess() {
   if (!state.authRequired) return;
-  state = {
-    ...state,
-    authRequired: false,
-  };
+  state = { ...state, authRequired: false };
   emit();
 }
 
@@ -82,4 +71,5 @@ export function resetConnectionState() {
     lastCheckedAt: null,
     lastSuccessAt: null,
   };
+  emit();
 }

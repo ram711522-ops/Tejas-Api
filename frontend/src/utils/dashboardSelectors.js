@@ -1,11 +1,8 @@
-import { alignForecastsAndReadings, computeAccuracyMetrics, sumFleetCapacityMw } from './analytics';
-import { formatHour12Label, formatTimestamp, getLocalYmdDate } from './date';
-import { sanitizePredictionText } from './modelDisplay';
+import { alignForecastsAndReadings, computeAccuracyMetrics, sumFleetCapacityMw } from './analytics.js';
+import { formatHour12Label, formatTimestamp, getLocalYmdDate } from './date.js';
+import { sanitizePredictionText } from './modelDisplay.js';
 
-const ENV_FRESHNESS_HOURS = Number(import.meta.env?.VITE_READING_FRESHNESS_HOURS);
-
-export const DEFAULT_READING_FRESHNESS_HOURS =
-  Number.isFinite(ENV_FRESHNESS_HOURS) && ENV_FRESHNESS_HOURS > 0 ? ENV_FRESHNESS_HOURS : 24;
+export const DEFAULT_READING_FRESHNESS_HOURS = 24;
 
 export const PLANT_STATUS = {
   AWAITING_DATA: 'AWAITING DATA',
@@ -28,26 +25,15 @@ function resolveFreshnessThresholdHours(candidateHours) {
 
 function isTelemetryConnectionConfirmedOffline(plant, options = {}) {
   if (options.connectivityConfirmedOffline === true) return true;
-  if (
-    options.connectivityCheck?.checked === true &&
-    options.connectivityCheck?.connected === false
-  ) {
+  if (options.connectivityCheck?.checked === true && options.connectivityCheck?.connected === false) {
     return true;
   }
-  if (
-    plant?.connectivity_check?.checked === true &&
-    plant?.connectivity_check?.connected === false
-  ) {
+  if (plant?.connectivity_check?.checked === true && plant?.connectivity_check?.connected === false) {
     return true;
   }
   return false;
 }
 
-/**
- * Determines a plant's telemetry data-availability status strictly from recorded
- * readings, configurable freshness thresholds, and verified connectivity checks.
- * Never infers live physical operation from registration, plant_type, or capacity.
- */
 export function derivePlantStatus(plant, latestReading, plantAlerts = [], options = {}) {
   const activeAlertCount = plantAlerts.filter(
     (a) => a.status === 'open' || a.status === 'acknowledged'
@@ -156,9 +142,6 @@ export function filterRecordsByWindow(records = [], timestampKey, dateWindow = '
   return records.filter((item) => new Date(item[timestampKey]).getTime() >= cutoff);
 }
 
-/**
- * Aggregates predicted and actual generation into chronological hourly buckets for Recharts.
- */
 export function buildFleetGenerationSeries(forecasts = [], readings = [], dateWindow = '7d') {
   const scopedForecasts = filterRecordsByWindow(forecasts, 'forecast_timestamp', dateWindow);
   const scopedReadings = filterRecordsByWindow(readings, 'timestamp', dateWindow);
@@ -328,12 +311,6 @@ export function toLocalYmdString(isoString) {
   return getLocalYmdDate(0, d);
 }
 
-/**
- * Integrates today's timestamped power readings (kW) into daily energy (kWh)
- * strictly for a single plant using trapezoidal numerical integration across
- * valid consecutive intervals (0 < dt <= maxGapHours). Never sums kW directly
- * as kWh and never fabricates energy from fewer than 2 valid readings.
- */
 export function integrateTodayEnergyKwh(readings = [], baseDate = new Date(), maxGapHours = 6) {
   const todayYmd = getLocalYmdDate(0, baseDate);
   const validToday = [];
@@ -377,10 +354,7 @@ export function integrateTodayEnergyKwh(readings = [], baseDate = new Date(), ma
   const points = validToday.map((r) => ({
     id: r.id,
     timestamp: r.timestamp,
-    timeLabel: new Intl.DateTimeFormat(undefined, {
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date(r._ts)),
+    timeLabel: new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(new Date(r._ts)),
     actual_power_kw: Number(r._powerKw.toFixed(2)),
     irradiation: Number.isFinite(Number(r.irradiation)) ? Number(r.irradiation) : null,
     source: r.source,
@@ -401,145 +375,6 @@ export function integrateTodayEnergyKwh(readings = [], baseDate = new Date(), ma
   };
 }
 
-/**
- * Aggregates today's actual hourly generation across readings. Kept for compatibility.
- */
-export function deriveTodayGeneration(readings = [], baseDate = new Date()) {
-  const todayYmd = getLocalYmdDate(0, baseDate);
-  const todayReadings = readings.filter((r) => toLocalYmdString(r.timestamp) === todayYmd);
-
-  if (todayReadings.length === 0) {
-    return {
-      todayYmd,
-      readingCount: 0,
-      totalKwh: null,
-      series: [],
-    };
-  }
-
-  // Group by local hour, averaging multiple readings for the same plant within the same hour
-  // so 1-hour average kW equals kWh for that hour across reporting plants.
-  const hourBuckets = new Map();
-
-  for (const r of todayReadings) {
-    const dt = new Date(r.timestamp);
-    if (Number.isNaN(dt.getTime())) continue;
-    const powerKw = Number(r.actual_power_kw);
-    if (!Number.isFinite(powerKw)) continue;
-
-    const hour = dt.getHours();
-    if (!hourBuckets.has(hour)) {
-      hourBuckets.set(hour, new Map());
-    }
-    const plantBuckets = hourBuckets.get(hour);
-    const pid = r.plant_id || 'unknown';
-    if (!plantBuckets.has(pid)) {
-      plantBuckets.set(pid, []);
-    }
-    plantBuckets.get(pid).push(powerKw);
-  }
-
-  let totalKwh = 0;
-  const series = [...hourBuckets.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .map(([hour, plantBuckets]) => {
-      let hourKwh = 0;
-      let sampleCount = 0;
-      for (const values of plantBuckets.values()) {
-        const plantHourMeanKw = values.reduce((acc, v) => acc + v, 0) / values.length;
-        hourKwh += plantHourMeanKw;
-        sampleCount += values.length;
-      }
-      const roundedKwh = Number(hourKwh.toFixed(1));
-      totalKwh += roundedKwh;
-      return {
-        hour,
-        timeLabel: `${String(hour).padStart(2, '0')}:00`,
-        hourLabel: formatHour12Label(hour),
-        actual_kwh: roundedKwh,
-        plantCount: plantBuckets.size,
-        sampleCount,
-      };
-    });
-
-  return {
-    todayYmd,
-    readingCount: todayReadings.length,
-    totalKwh: series.length > 0 ? Number(totalKwh.toFixed(1)) : null,
-    series,
-  };
-}
-
-/**
- * Builds a chronological system activity timeline strictly from existing
- * backend timestamps (Forecast.created_at, Reading.created_at, Alert.triggered_at / resolved_at).
- */
-export function buildActivityEvents(forecasts = [], readings = [], alerts = [], limit = 6, plants = []) {
-  const events = [];
-
-  for (const plant of plants) {
-    if (plant?.created_at) {
-      events.push({
-        id: `plant-${plant.plant_id}`,
-        type: 'plant',
-        title: `Plant registered: ${plant.plant_name || plant.plant_id}`,
-        detail: `${plant.plant_id} • ${plant.installed_capacity_mw} MW`,
-        timestamp: plant.created_at,
-      });
-    }
-  }
-
-  for (const alert of alerts) {
-    events.push({
-      id: `alert-trig-${alert.id}`,
-      type: 'alert',
-      severity: alert.severity,
-      title: `Alert on ${alert.plant_id} (${alert.severity})`,
-      detail: alert.message,
-      timestamp: alert.triggered_at,
-    });
-    if (alert.resolved_at) {
-      events.push({
-        id: `alert-res-${alert.id}`,
-        type: 'resolved',
-        title: `Alert #${alert.id} resolved (${alert.plant_id})`,
-        detail: 'Alert marked as resolved',
-        timestamp: alert.resolved_at,
-      });
-    }
-  }
-
-  for (const forecast of forecasts.slice(0, 4)) {
-    events.push({
-      id: `forecast-${forecast.id}`,
-      type: 'forecast',
-      title: `Forecast generated for ${forecast.plant_id}`,
-      detail: `${Number(forecast.predicted_power_kw).toFixed(1)} kW`,
-      timestamp: forecast.created_at || forecast.forecast_timestamp,
-    });
-  }
-
-  for (const reading of readings.slice(0, 4)) {
-    events.push({
-      id: `reading-${reading.id}`,
-      type: 'reading',
-      title: `Actual reading recorded for ${reading.plant_id}`,
-      detail: `${Number(reading.actual_power_kw).toFixed(1)} kW`,
-      timestamp: reading.created_at || reading.timestamp,
-    });
-  }
-
-  return events
-    .filter((e) => e.timestamp && Number.isFinite(new Date(e.timestamp).getTime()))
-    .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-    .slice(0, limit);
-}
-
-/**
- * Picks the initial plant to show on Overview:
- * selects the registered plant with the most recent actual reading,
- * or falls back cleanly to the first registered plant when no readings exist.
- */
 export function selectDefaultOperationalPlantId(plants = [], recentReadings = []) {
   if (!Array.isArray(plants) || plants.length === 0) return '';
   const plantIds = new Set(plants.map((p) => p.plant_id));
@@ -558,10 +393,6 @@ export function selectDefaultOperationalPlantId(plants = [], recentReadings = []
   return newestReading ? newestReading.plant_id : plants[0].plant_id;
 }
 
-/**
- * Calculates Capacity Utilization (%) from latest actual power (kW) and installed
- * capacity (MW), returning null when either input is missing or non-positive.
- */
 export function computeCapacityUtilizationPercent(plant, latestReading) {
   if (!plant || !latestReading) return null;
   const capacityMw = Number(plant.installed_capacity_mw);
@@ -575,11 +406,6 @@ export function computeCapacityUtilizationPercent(plant, latestReading) {
 
 const ALERT_SEVERITY_WEIGHT = { high: 3, medium: 2, low: 1 };
 
-/**
- * Derives the prioritized Plant Attention operational summary strictly from
- * real plant status, readings, alerts, and saved forecasts.
- * Priority: Confirmed telemetry offline -> Active alerts -> No readings -> Stale readings -> No forecast -> Normal.
- */
 export function derivePlantAttention({
   plant,
   latestReading = null,
@@ -683,10 +509,6 @@ export function derivePlantAttention({
   };
 }
 
-/**
- * Returns prioritized recommended actions matching real operational conditions.
- * Every route maps directly to an existing TEJAS page with plant_id context.
- */
 export function deriveRecommendedActions({
   plant,
   latestReading = null,
@@ -765,10 +587,6 @@ export function deriveRecommendedActions({
   return actions;
 }
 
-/**
- * Builds a single plant's chronological comparison series separating actual power (kW)
- * and modelled forecast power (kW) without fabricating or interpolating missing points.
- */
 export function buildPlantComparisonSeries(readings = [], forecasts = [], maxPoints = 36) {
   const buckets = new Map();
 
@@ -826,10 +644,6 @@ export function buildPlantComparisonSeries(readings = [], forecasts = [], maxPoi
     });
 }
 
-/**
- * Builds strict plant-scoped chronological operational activity events:
- * latest readings received, forecasts saved, and alerts triggered or resolved.
- */
 export function buildPlantOperationalActivity({
   plantId,
   readings = [],
@@ -890,4 +704,12 @@ export function buildPlantOperationalActivity({
     .filter((ev) => Number.isFinite(new Date(ev.timestamp).getTime()))
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
     .slice(0, maxItems);
+}
+
+export function formatDayLabel(hour) {
+  return formatHour12Label(hour);
+}
+
+export function getDefaultTodayYmd() {
+  return getLocalYmdDate(0);
 }

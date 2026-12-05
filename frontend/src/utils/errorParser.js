@@ -1,5 +1,5 @@
 /**
- * Normalizes FastAPI HTTPException, RequestValidationError, and Axios network errors
+ * Normalizes FastAPI HTTPException, RequestValidationError, and fetch network errors
  * into a predictable structure for UI components.
  */
 export function parseApiError(error) {
@@ -13,7 +13,7 @@ export function parseApiError(error) {
     };
   }
 
-  if (error.code === 'ERR_CANCELED' || error.name === 'CanceledError') {
+  if (error.name === 'AbortError' || error.isCanceled || error.code === 'ERR_CANCELED') {
     return {
       status: null,
       message: 'Request cancelled.',
@@ -28,10 +28,9 @@ export function parseApiError(error) {
   if (!response) {
     return {
       status: null,
-      message:
-        error.code === 'ECONNABORTED'
-          ? 'Request timed out while contacting the TEJAS backend.'
-          : 'Unable to reach the TEJAS backend server. Check that FastAPI is running and CORS is allowed.',
+      message: error.isTimeout || error.code === 'ECONNABORTED'
+        ? 'Request timed out while contacting the TEJAS backend.'
+        : 'Unable to reach the TEJAS backend server. Check that FastAPI is running and CORS is allowed.',
       fieldErrors: {},
       isAuthError: false,
       isNetworkError: true,

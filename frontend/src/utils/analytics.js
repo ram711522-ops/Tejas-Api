@@ -1,17 +1,11 @@
 /**
  * Client-side telemetry & accuracy computation helpers.
- * Used because the TEJAS backend exposes raw CRUD lists rather than
- * server-side aggregation endpoints.
  */
 
 export function sumFleetCapacityMw(plants = []) {
   return plants.reduce((sum, plant) => sum + (Number(plant.installed_capacity_mw) || 0), 0);
 }
 
-/**
- * Aligns forecasts and readings for the same plant within a tolerance window (default 30 min).
- * Returns paired rows sorted chronologically ascending for charting & metric calculation.
- */
 export function alignForecastsAndReadings(forecasts = [], readings = [], toleranceMinutes = 30) {
   const toleranceMs = toleranceMinutes * 60 * 1000;
   const sortedReadings = [...readings]
@@ -168,12 +162,7 @@ export function computeGenerationSummary(readings = []) {
   };
 }
 
-export function buildPlantComparisonData(
-  plants = [],
-  readings = [],
-  forecasts = [],
-  alerts = []
-) {
+export function buildPlantComparisonData(plants = [], readings = [], forecasts = [], alerts = []) {
   return plants.map((plant) => {
     const pid = plant.plant_id;
     const pReadings = readings.filter((r) => r.plant_id === pid);
@@ -192,9 +181,7 @@ export function buildPlantComparisonData(
 
     const peakActual =
       pReadings.length > 0
-        ? Number(
-            Math.max(...pReadings.map((r) => Number(r.actual_power_kw) || 0)).toFixed(1)
-          )
+        ? Number(Math.max(...pReadings.map((r) => Number(r.actual_power_kw) || 0)).toFixed(1))
         : 0;
 
     const avgPredicted =

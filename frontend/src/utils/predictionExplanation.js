@@ -1,10 +1,4 @@
-import { sanitizePredictionText } from './modelDisplay';
-
-/**
- * Builds a factual, engineer-friendly explanation ("Why This Prediction?")
- * strictly from the observed forecast inputs and predicted output, without
- * inventing causal weights or unverified percentage impacts.
- */
+import { sanitizePredictionText } from './modelDisplay.js';
 
 function toFiniteNumber(value) {
   if (typeof value === 'boolean' || value === null || value === undefined || value === '') {

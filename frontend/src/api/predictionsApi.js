@@ -1,10 +1,10 @@
-import { invalidateApiCache } from './cache';
-import { apiClient } from './client';
+import { invalidateApiCache } from './cache.js';
+import { apiClient } from './client.js';
 import {
   sanitizeFuturePredictionParams,
   sanitizeSolarInput,
   validateFuturePredictionResponse,
-} from './contracts';
+} from './contracts.js';
 
 export async function predictManual(payload, signal) {
   const cleanPayload = sanitizeSolarInput(payload);
@@ -25,14 +25,24 @@ export async function predictFuturePower(plantId, date, hour, signal) {
   const { data } = await apiClient.get(
     `/plants/${encodeURIComponent(clean.plant_id)}/predict/future`,
     {
-      params: {
-        date: clean.date,
-        hour: clean.hour,
-      },
+      params: { date: clean.date, hour: clean.hour },
       signal,
     }
   );
   return validateFuturePredictionResponse(data);
+}
+
+export async function predictHourlyPower(plantId, date, signal) {
+  const cleanPlantId = String(plantId || '').trim();
+  if (!cleanPlantId) throw new Error('Select a valid solar plant before generating a daily profile.');
+  const { data } = await apiClient.get(
+    `/plants/${encodeURIComponent(cleanPlantId)}/predict/hourly`,
+    {
+      params: date ? { date } : undefined,
+      signal,
+    }
+  );
+  return data;
 }
 
 export async function runAutomaticPrediction(plantId) {

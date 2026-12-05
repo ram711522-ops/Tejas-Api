@@ -1,13 +1,13 @@
-import { cachedRequest, invalidateApiCache } from './cache';
-import { apiClient } from './client';
-import { API_CONFIG } from './config';
+import { cachedRequest, invalidateApiCache } from './cache.js';
+import { apiClient } from './client.js';
+import { API_CONFIG } from './config.js';
 import {
   sanitizeAlertCreate,
   sanitizeAlertUpdate,
   validateAlertListResponse,
   validateAlertResponse,
-} from './contracts';
-import { previewComparison, runComparison } from './deviationsApi';
+} from './contracts.js';
+import { previewComparison, runComparison } from './deviationsApi.js';
 
 export { previewComparison, runComparison };
 
@@ -27,10 +27,7 @@ export async function listAlerts(params = {}, _signal, { force = false } = {}) {
   return cachedRequest(
     cacheKey,
     async () => {
-      // Do not bind shared cached reads to a single mount's AbortSignal.
-      const { data } = await apiClient.get('/alerts', {
-        params: query,
-      });
+      const { data } = await apiClient.get('/alerts', { params: query });
       return validateAlertListResponse(data);
     },
     { ttlMs: API_CONFIG.defaultCacheTtlMs, force }

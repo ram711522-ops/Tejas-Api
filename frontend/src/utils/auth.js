@@ -1,7 +1,6 @@
 /**
  * Reusable HTTP Basic Auth utilities matching backend api/auth.py (HTTPBasic).
- * Credentials are optional in the UI (no login gate); if configured via env vars
- * or sessionStorage, they are attached to Axios requests without logging secrets.
+ * Credentials are stored optionally in sessionStorage; no login gate blocks navigation.
  */
 
 const AUTH_STORAGE_KEY = 'tejas.api.basic_auth';
@@ -32,15 +31,7 @@ export function getStoredAuthToken() {
       // Ignore storage errors
     }
   }
-
-  if (memoryToken) return memoryToken;
-
-  const envUser = import.meta.env.VITE_API_USERNAME;
-  const envPass = import.meta.env.VITE_API_PASSWORD;
-  if (envUser && envPass) {
-    return encodeBasicCredentials(envUser, envPass);
-  }
-  return null;
+  return memoryToken || null;
 }
 
 export function setStoredAuthCredentials(username, password) {
@@ -78,10 +69,6 @@ export function buildBasicAuthHeader(token = getStoredAuthToken()) {
   return token ? `Basic ${token}` : null;
 }
 
-/**
- * Returns non-secret authentication configuration status for Settings UI.
- * Never returns passwords or Base64 credentials.
- */
 export function getAuthConfigSummary() {
   if (typeof sessionStorage !== 'undefined') {
     try {
@@ -103,10 +90,6 @@ export function getAuthConfigSummary() {
 
   if (memoryToken) {
     return { configured: true, source: 'session', username: null };
-  }
-
-  if (import.meta.env.VITE_API_USERNAME && import.meta.env.VITE_API_PASSWORD) {
-    return { configured: true, source: 'env', username: null };
   }
 
   return { configured: false, source: 'none', username: null };

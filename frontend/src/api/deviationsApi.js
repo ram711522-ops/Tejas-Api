@@ -1,6 +1,6 @@
-import { invalidateApiCache } from './cache';
-import { apiClient } from './client';
-import { validateCompareResponse } from './contracts';
+import { invalidateApiCache } from './cache.js';
+import { apiClient } from './client.js';
+import { validateCompareResponse } from './contracts.js';
 
 function cleanParams(params = {}) {
   const cleaned = {};

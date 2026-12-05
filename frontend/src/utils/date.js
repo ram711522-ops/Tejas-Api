@@ -1,7 +1,5 @@
 /**
  * UTC-safe date utilities aligned with TEJAS FastAPI timezone requirements.
- * Backend query params (start_date, end_date) and body timestamps require
- * timezone-aware ISO strings (e.g. ...Z).
  */
 
 export function toUtcIso(dateInput) {

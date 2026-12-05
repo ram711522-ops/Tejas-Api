@@ -1,13 +1,8 @@
 /**
  * User-facing formatting helpers that translate technical ML algorithm/model
  * identifiers into clear, non-technical terminology for display only.
- * Underlying backend API payloads and database values remain unchanged.
  */
 
-/**
- * Replaces technical ML algorithm names (e.g., SVR, Support Vector Regression)
- * in explanation text with accessible user-facing wording.
- */
 export function sanitizePredictionText(text) {
   if (typeof text !== 'string' || !text.trim()) return text;
   let cleaned = text;
@@ -19,10 +14,6 @@ export function sanitizePredictionText(text) {
   return cleaned;
 }
 
-/**
- * Formats an internal model_version string into a clean user-facing label
- * without exposing algorithm or library names (SVR, RBF, sklearn, etc.).
- */
 export function formatModelDisplayLabel(modelVersion) {
   const raw = String(modelVersion || '').trim();
   if (!raw) return 'ML Model';

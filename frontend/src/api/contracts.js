@@ -1,8 +1,3 @@
-/**
- * Runtime request & response contract validators aligned strictly with
- * TEJAS FastAPI Pydantic schemas (origin/feature/plant-management).
- */
-
 const PLANT_ID_REGEX = /^[A-Za-z0-9_-]+$/;
 const FORECAST_SOURCES = new Set(['ml_model', 'external', 'manual']);
 const READING_SOURCES = new Set(['inverter', 'scada', 'meter', 'historical_dataset', 'manual']);
@@ -25,9 +20,7 @@ function assertArray(value, label) {
 }
 
 function extractArrayPayload(value, label) {
-  if (Array.isArray(value)) {
-    return value;
-  }
+  if (Array.isArray(value)) return value;
   if (value && typeof value === 'object') {
     if (Array.isArray(value.value)) return value.value;
     if (Array.isArray(value.items)) return value.items;
@@ -52,8 +45,6 @@ function ensureTimezoneTimestamp(value, field) {
   return str;
 }
 
-// ---------------- Request Payload Sanitizers ----------------
-
 export function sanitizePlantCreate(payload) {
   const plant_id = String(payload.plant_id || '').trim();
   const plant_name = String(payload.plant_name || '').trim();
@@ -71,10 +62,7 @@ export function sanitizePlantCreate(payload) {
 
   const latitude = assertFiniteNumber(Number(payload.latitude), 'latitude');
   const longitude = assertFiniteNumber(Number(payload.longitude), 'longitude');
-  const installed_capacity_mw = assertFiniteNumber(
-    Number(payload.installed_capacity_mw),
-    'installed_capacity_mw'
-  );
+  const installed_capacity_mw = assertFiniteNumber(Number(payload.installed_capacity_mw), 'installed_capacity_mw');
 
   if (latitude < -90 || latitude > 90) throw new Error('latitude must be between -90 and 90.');
   if (longitude < -180 || longitude > 180) throw new Error('longitude must be between -180 and 180.');
@@ -288,8 +276,6 @@ export function sanitizeFuturePredictionParams({ plantId, date, hour }) {
     hour: cleanHour,
   };
 }
-
-// ---------------- Response Contract Guards ----------------
 
 export function validateHealthResponse(data) {
   const obj = assertObject(data, 'health');

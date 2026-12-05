@@ -1,4 +1,3 @@
-import json
 import logging
 import math
 import os
@@ -6,7 +5,6 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-import joblib
 import pandas as pd
 from dotenv import load_dotenv
 
@@ -14,12 +12,23 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, ValidationError, model_validator
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from alerts.router import router as alerts_router
 from api.auth import authenticate_user
+from api.ml_engine import (
+    CONFIG_PATH,
+    MODEL_PATH,
+    MODEL_VERSION,
+    PLANT_IDS,
+    PLANT_MODEL_CODES,
+    PROJECT_DIR,
+    SolarInput,
+    config,
+    model,
+    run_scaled_prediction as _run_scaled_prediction,
+)
 from forecasts.router import create_forecast, router as forecasts_router
 from forecasts.schemas import ForecastCreate
 from plants.database import check_database_connection, get_db
@@ -46,10 +55,6 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("tejas.api")
 
 BASE_DIR = Path(__file__).resolve().parent
-PROJECT_DIR = BASE_DIR.parent
-
-MODEL_PATH = PROJECT_DIR / "models" / "solar_model.joblib"
-CONFIG_PATH = PROJECT_DIR / "models" / "model_config.json"
 
 load_dotenv(PROJECT_DIR / ".env")
 
@@ -62,56 +67,6 @@ if not os.getenv("API_USERNAME") or not os.getenv("API_PASSWORD"):
     raise RuntimeError(
         "API_USERNAME and API_PASSWORD must be configured in the .env file"
     )
-
-
-# --------------------------------------------------
-# 3. Load model and configuration
-# --------------------------------------------------
-
-try:
-    model = joblib.load(MODEL_PATH)
-
-    with open(CONFIG_PATH, "r", encoding="utf-8") as file:
-        config = json.load(file)
-
-    required_config_keys = [
-        "features",
-        "plant_2_id",
-        "deviation_thresholds_kw",
-        "residual_center_kw",
-        "relative_rule",
-        "daytime_irradiation",
-        "training_capacity_kw",
-    ]
-
-    for key in required_config_keys:
-        if key not in config:
-            raise ValueError(f"Missing configuration key: {key}")
-
-    logger.info("TEJAS model and configuration loaded successfully")
-
-except Exception:
-    logger.exception("Failed to load TEJAS model or configuration")
-    raise
-
-
-# Training plant mapping (model plant_code -> training plant id)
-PLANT_IDS = {
-    0: "4135001",
-    1: str(config["plant_2_id"]),
-}
-
-# Registered plant id -> model plant_code used for automatic prediction.
-# "TEJAS001" -> 0 is an ASSUMPTION: it means "behave like training plant
-# 4135001". Change it to 1 if plant 4136001 is a better match.
-PLANT_MODEL_CODES = {
-    "4135001": 0,
-    "4136001": 1,
-    "TEJAS001": 0,
-}
-
-# Optional label stored with every saved forecast (max 50 characters).
-MODEL_VERSION = (str(config.get("model_version") or "")[:50]) or None
 
 
 # --------------------------------------------------
@@ -158,24 +113,7 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
     return JSONResponse(status_code=422, content={"detail": problems})
 
 
-# --------------------------------------------------
-# 6. Input validation
-# --------------------------------------------------
-
-class SolarInput(BaseModel):
-    plant_code: int = Field(ge=0, le=1)
-    AMBIENT_TEMPERATURE: float = Field(ge=-20, le=60, allow_inf_nan=False)
-    MODULE_TEMPERATURE: float = Field(ge=-20, le=100, allow_inf_nan=False)
-    IRRADIATION: float = Field(ge=0, le=1.5, allow_inf_nan=False)
-    hour_sin: float = Field(ge=-1, le=1, allow_inf_nan=False)
-    hour_cos: float = Field(ge=-1, le=1, allow_inf_nan=False)
-    actual_power: float | None = Field(default=None, ge=0, allow_inf_nan=False)
-
-    @model_validator(mode="after")
-    def validate_time_features(self):
-        if abs(self.hour_sin**2 + self.hour_cos**2 - 1) > 0.02:
-            raise ValueError("hour_sin and hour_cos must represent a valid time of day")
-        return self
+# SolarInput & _run_scaled_prediction imported from api.ml_engine
 
 
 # --------------------------------------------------
@@ -288,88 +226,6 @@ def _load_plant_for_prediction(plant_id: str, db: Session) -> dict:
         }
     except SQLAlchemyError as error:
         raise_database_error(db, error, "reading a plant for prediction")
-
-
-def _run_scaled_prediction(
-    plant_id: str,
-    capacity_kw: float,
-    ambient: float,
-    irradiation: float,
-    hour_decimal: float,
-) -> dict:
-    """Run SVR model prediction and scale output to the plant's installed capacity."""
-    is_mapped_plant = plant_id in PLANT_MODEL_CODES
-    model_plant_code = PLANT_MODEL_CODES.get(plant_id, 0)
-    training_plant_id = PLANT_IDS[model_plant_code]
-
-    training_capacity_kw = config["training_capacity_kw"].get(training_plant_id)
-    if (
-        isinstance(training_capacity_kw, bool)
-        or not isinstance(training_capacity_kw, (int, float))
-        or training_capacity_kw <= 0
-    ):
-        logger.error("Invalid training_capacity_kw for plant %s", training_plant_id)
-        raise HTTPException(
-            status_code=500,
-            detail="Prediction is not configured correctly. Please contact the administrator.",
-        )
-
-    module_temperature = 1.026476 * ambient + 28.363679 * irradiation - 2.138474
-
-    angle = 2 * math.pi * hour_decimal / 24
-    hour_sin = math.sin(angle)
-    hour_cos = math.cos(angle)
-
-    try:
-        model_input = SolarInput(
-            plant_code=model_plant_code,
-            AMBIENT_TEMPERATURE=ambient,
-            MODULE_TEMPERATURE=module_temperature,
-            IRRADIATION=irradiation,
-            hour_sin=hour_sin,
-            hour_cos=hour_cos,
-        )
-    except ValidationError:
-        raise HTTPException(
-            status_code=502,
-            detail="Weather values are outside the model's accepted range.",
-        )
-
-    try:
-        input_frame = pd.DataFrame(
-            [{f: getattr(model_input, f) for f in config["features"]}]
-        )
-        raw_prediction = float(model.predict(input_frame)[0])
-
-        if not math.isfinite(raw_prediction):
-            raise ValueError("Invalid model prediction")
-
-    except Exception:
-        logger.exception("Automatic prediction failed")
-        raise HTTPException(
-            status_code=500,
-            detail="Prediction failed. Please try again.",
-        )
-
-    raw_nonnegative = max(0.0, raw_prediction)
-    capacity_factor = raw_nonnegative / training_capacity_kw
-    scaled_prediction = capacity_factor * capacity_kw
-    limited_prediction = min(scaled_prediction, capacity_kw)
-
-    return {
-        "is_mapped_plant": is_mapped_plant,
-        "model_plant_code": model_plant_code,
-        "training_plant_id": training_plant_id,
-        "training_capacity_kw": training_capacity_kw,
-        "module_temperature": module_temperature,
-        "hour_sin": hour_sin,
-        "hour_cos": hour_cos,
-        "raw_prediction": raw_prediction,
-        "capacity_factor": capacity_factor,
-        "scaled_prediction": scaled_prediction,
-        "limited_prediction": limited_prediction,
-        "prediction_exceeds_capacity": scaled_prediction > capacity_kw,
-    }
 
 
 def _compute_automatic_prediction(plant_id: str, db: Session):

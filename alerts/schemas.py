@@ -116,8 +116,65 @@ class CompareResponse(BaseModel):
     reason: str
     alert_generated: bool
     alert: Optional[AlertResponse] = None
+    time_gap_minutes: Optional[int] = None
+    within_tolerance: Optional[bool] = None
+    data_quality_warning: bool = False
+    data_quality_reasons: list[str] = Field(default_factory=list)
 
     @field_validator("forecast_timestamp", "reading_timestamp")
     @classmethod
     def utc_from_database(cls, v: datetime) -> datetime:
         return _assume_db_utc(v)
+
+
+class ReadingVerificationResult(BaseModel):
+    """Structured automatic verification outcome attached when saving an actual reading."""
+
+    status: Literal[
+        "nominal",
+        "deviation_detected",
+        "nighttime_skipped",
+        "data_quality_warning",
+        "skipped_invalid_inputs",
+        "unavailable",
+    ]
+    verification_available: bool = True
+    comparison_mode: Literal[
+        "saved_forecast",
+        "retrospective_svr_estimate",
+        "skipped_data_quality",
+        "skipped_invalid_inputs",
+        "unavailable",
+    ]
+    expected_source_label: str
+    is_retrospective_estimate: bool = False
+    persisted_to_forecasts: bool = False
+    data_quality_warning: bool = False
+    data_quality_flags: list[str] = Field(default_factory=list)
+    data_quality_reasons: list[str] = Field(default_factory=list)
+    operational_notes: list[str] = Field(default_factory=list)
+    forecast_id: Optional[int] = None
+    forecast_timestamp: Optional[datetime] = None
+    time_gap_minutes: Optional[int] = None
+    predicted_power_kw: Optional[float] = None
+    actual_power_kw: float
+    residual_kw: Optional[float] = None
+    deviation_kw: Optional[float] = None
+    deviation_percent: Optional[float] = None
+    threshold_kw: Optional[float] = None
+    daytime: Optional[bool] = None
+    deviation_detected: bool = False
+    severity: Optional[AlertSeverity] = None
+    plant_timezone: Optional[str] = None
+    module_temperature_source: Optional[str] = None
+    model_version: Optional[str] = None
+    alert_generated: bool = False
+    alert_reused: bool = False
+    alert_id: Optional[int] = None
+    alert_status: Optional[AlertStatus] = None
+    explanation: str
+
+    @field_validator("forecast_timestamp")
+    @classmethod
+    def optional_forecast_utc(cls, v: Optional[datetime]) -> Optional[datetime]:
+        return _assume_db_utc(v) if v is not None else None

@@ -218,25 +218,58 @@ def test_forecasts_readings_compare_and_alerts_flow(client):
         auth=AUTH,
     )
     assert reading_resp.status_code == 201
-    reading_id = reading_resp.json()["id"]
+    reading_body = reading_resp.json()
+    reading_id = reading_body["id"]
 
+    # 1-4. POST /readings automatically verifies against the matching saved forecast and generates one alert
+    ver = reading_body["verification"]
+    assert ver is not None
+    assert ver["comparison_mode"] == "saved_forecast"
+    assert ver["expected_source_label"] == "SAVED FORECAST"
+    assert ver["forecast_id"] == forecast_id
+    assert ver["time_gap_minutes"] == 0
+    assert ver["predicted_power_kw"] == 7000.0
+    assert ver["actual_power_kw"] == 1200.0
+    assert ver["residual_kw"] == -5800.0
+    assert ver["deviation_kw"] == 5800.0
+    assert ver["status"] == "deviation_detected"
+    assert ver["deviation_detected"] is True
+    assert ver["severity"] == "high"
+    assert ver["alert_generated"] is True
+    assert ver["alert_status"] == "open"
+    alert_id = ver["alert_id"]
+    assert alert_id is not None
+
+    # 5. GET comparison remains strictly read-only
     preview_cmp = client.get(
         f"/plants/TEJAS001/compare?forecast_id={forecast_id}&reading_id={reading_id}",
         auth=AUTH,
     )
     assert preview_cmp.status_code == 200
     assert preview_cmp.json()["deviation_detected"] is True
+    assert preview_cmp.json()["residual_kw"] == -5800.0
     assert preview_cmp.json()["alert_generated"] is False
 
+    # 6-7. Subsequent POST comparison is idempotent (reuses existing linked alert, no duplicate)
     run_cmp = client.post("/plants/TEJAS001/compare", auth=AUTH)
     assert run_cmp.status_code == 200
-    assert run_cmp.json()["alert_generated"] is True
-    alert_id = run_cmp.json()["alert"]["id"]
+    run_body = run_cmp.json()
+    assert run_body["alert_generated"] is False
+    assert run_body["alert"] is not None
+    assert run_body["alert"]["id"] == alert_id
+    assert run_body["alert"]["reading_id"] == reading_id
+    assert run_body["alert"]["forecast_id"] == forecast_id
 
+    # 8. Only one alert exists for the reading
     alerts_list = client.get("/alerts?plant_id=TEJAS001&status=open", auth=AUTH)
     assert alerts_list.status_code == 200
-    assert len(alerts_list.json()) == 1
+    alerts_data = alerts_list.json()
+    assert len(alerts_data) == 1
+    assert alerts_data[0]["id"] == alert_id
+    assert alerts_data[0]["reading_id"] == reading_id
+    assert alerts_data[0]["forecast_id"] == forecast_id
 
+    # 9. Resolve alert lifecycle remains intact
     resolved = client.put(f"/alerts/{alert_id}", json={"status": "resolved"}, auth=AUTH)
     assert resolved.status_code == 200
     assert resolved.json()["status"] == "resolved"

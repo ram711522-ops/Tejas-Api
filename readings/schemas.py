@@ -3,7 +3,7 @@
 
 import math
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Literal, Optional
 
 from pydantic import (
     BaseModel,
@@ -12,6 +12,8 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+
+from alerts.schemas import ReadingVerificationResult
 
 
 ReadingSource = Literal[
@@ -123,3 +125,4 @@ class ReadingResponse(BaseModel):
     actual_power_kw: float
     source: str
     created_at: datetime
+    verification: Optional[ReadingVerificationResult] = None

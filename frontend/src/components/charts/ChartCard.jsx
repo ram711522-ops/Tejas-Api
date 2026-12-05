@@ -6,6 +6,7 @@ import styles from './ChartCard.module.css';
 export function ChartCard({
   title,
   subtitle,
+  guide,
   actions,
   loading = false,
   error = null,
@@ -22,6 +23,7 @@ export function ChartCard({
         <div>
           <h3 className={styles.title}>{title}</h3>
           {subtitle ? <p className={styles.subtitle}>{subtitle}</p> : null}
+          {guide ? <p className={styles.subtitle}>{guide}</p> : null}
         </div>
         {actions ? <div>{actions}</div> : null}
       </div>

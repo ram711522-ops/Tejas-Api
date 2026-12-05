@@ -21,6 +21,7 @@ import { EmptyState } from '../components/feedback/EmptyState';
 import { ErrorState } from '../components/feedback/ErrorState';
 import { LoadingState } from '../components/feedback/LoadingState';
 import { PlantFormModal } from '../components/forms/PlantFormModal';
+import { HelpPanel } from '../components/help';
 import { PageHeader } from '../components/layout/PageHeader';
 import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
@@ -259,7 +260,7 @@ export function PlantsPage() {
       <PageHeader
         breadcrumb="SOLAR PLANTS"
         title="Solar Plants"
-        subtitle="Register, edit, delete, and inspect photovoltaic plant installations."
+        subtitle="Add your solar power sites, update their size and location, or open a plant to inspect its readings and forecasts."
         actions={
           <div className={styles.headerActions}>
             <span className={`tabular-nums ${styles.countPill}`}>
@@ -270,20 +271,39 @@ export function PlantsPage() {
               className="btn btn-secondary btn-sm"
               onClick={refresh}
               disabled={loading}
+              title="Reload the list of solar plants from the server"
             >
               <RefreshCw size={14} className={loading ? 'spin' : ''} />
               <span>Refresh</span>
             </button>
-            <Link to="/site-suitability" className="btn btn-secondary btn-sm">
+            <Link
+              to="/site-suitability"
+              className="btn btn-secondary btn-sm"
+              title="Screen districts for promising places to build a new solar plant"
+            >
               <Compass size={14} />
               <span>Site Recommendations</span>
             </Link>
-            <button type="button" className="btn btn-primary" onClick={handleOpenAdd}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleOpenAdd}
+              title="Open the form to register a new solar power plant"
+            >
               <Plus size={15} />
               <span>Add Plant</span>
             </button>
           </div>
         }
+      />
+
+      <HelpPanel
+        storageKey="tejas.help.plants"
+        title="Managing Your Solar Plants"
+        summary="Each card below represents a real solar site. Registering a plant saves its size and location so TEJAS can look up weather, estimate generation, and monitor alerts."
+        needs="Your plant's name, capacity (MW), and location (via map pin, search, or coordinates)."
+        firstAction="Use the button in the top-right bar to register a new site, or select an existing card to open its full summary."
+        outcome="Once saved, the plant appears across Overview, Generation, Forecasts, and Monitoring."
       />
 
       <section className={`surface-card ${styles.toolbar}`} aria-label="Plant filters">
@@ -353,12 +373,19 @@ export function PlantsPage() {
       {loading ? (
         <LoadingState variant="cards" cards={4} message="Loading solar plants..." />
       ) : error ? (
-        <ErrorState title="Failed to load solar plants" error={error} onRetry={refresh} />
+        <ErrorState
+          title="Failed to load solar plants"
+          message="We couldn't load your registered solar plants. Check your connection and try again."
+          error={error}
+          onRetry={refresh}
+        />
       ) : plants.length === 0 ? (
         <EmptyState
           icon={Cpu}
           title="No solar plants registered"
-          description="Register your first solar plant to enable weather lookups, solar power forecasting, and deviation monitoring."
+          description="You haven't added any solar sites yet."
+          whyItMatters="TEJAS needs each plant's capacity and coordinates before generating forecasts or tracking readings."
+          nextStep="Click Add Plant above to register your first solar facility."
           action={
             <button type="button" className="btn btn-primary" onClick={handleOpenAdd}>
               <Plus size={15} />

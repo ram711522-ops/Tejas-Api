@@ -29,6 +29,7 @@ import { buildFuturePredictionExplanation } from '../../utils/predictionExplanat
 import { StatusIndicator } from '../data-display/StatusIndicator';
 import { EmptyState } from '../feedback/EmptyState';
 import { ErrorState } from '../feedback/ErrorState';
+import { FieldHelp, InfoTooltip } from '../help';
 import styles from './FuturePredictionPanel.module.css';
 
 const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => ({
@@ -331,6 +332,10 @@ export function FuturePredictionPanel({
                     </option>
                   ))}
                 </select>
+                <FieldHelp
+                  required
+                  description="Choose the solar plant whose location and size will be used for this forecast."
+                />
               </div>
 
               <div className={styles.field}>
@@ -348,6 +353,10 @@ export function FuturePredictionPanel({
                     setTargetDate(e.target.value);
                     resetPredictionInputsState();
                   }}
+                />
+                <FieldHelp
+                  required
+                  description="Choose today (for an upcoming hour) or a future date in the weather forecast horizon."
                 />
               </div>
 
@@ -371,6 +380,10 @@ export function FuturePredictionPanel({
                     </option>
                   ))}
                 </select>
+                <FieldHelp
+                  required
+                  description="Hour of the day at the plant site (midday sunny hours normally give the highest estimates; night hours give 0 kW)."
+                />
               </div>
             </div>
 
@@ -434,7 +447,7 @@ export function FuturePredictionPanel({
                 <div className={styles.resultHeader}>
                   <div>
                     <span className="eyebrow">
-                      {result.plant_name || result.plant_id} ({result.plant_id})
+                      {result.plant_name || result.plant_id} ({result.plant_id}) · ESTIMATED FORECAST (NOT ACTUAL GENERATION)
                     </span>
                     <div className={styles.powerReadout}>
                       <span className={styles.powerKw}>
@@ -598,6 +611,11 @@ export function FuturePredictionPanel({
                           ? `${(Number(result.capacity_factor) * 100).toFixed(1)}%`
                           : '—'}
                       </span>
+                      <InfoTooltip
+                        label="What does this mean?"
+                        title="Expected Capacity Share"
+                        summary="Percentage of the plant's maximum rated size expected to be produced at this hour based on forecast sunlight and weather."
+                      />
                     </div>
                     <div className={styles.detailPill}>
                       <span className={styles.detailLabel}>Installed Capacity</span>

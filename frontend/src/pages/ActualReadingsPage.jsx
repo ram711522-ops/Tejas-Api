@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   CheckCircle2,
   Flame,
   GitCompareArrows,
@@ -37,6 +38,7 @@ import { StatusIndicator } from '../components/data-display/StatusIndicator';
 import { ConfirmDialog } from '../components/feedback/ConfirmDialog';
 import { ErrorState } from '../components/feedback/ErrorState';
 import { ReadingFormModal } from '../components/forms/ReadingFormModal';
+import { HelpPanel } from '../components/help';
 import { ModuleSubNav } from '../components/layout/ModuleSubNav';
 import { GENERATION_TABS } from '../components/layout/moduleTabs';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -90,7 +92,13 @@ function getReadingVerdictMeta(compare) {
   if (!compare) {
     return { tone: 'neutral', label: 'Awaiting Check', bannerClass: styles.verdictNeutral };
   }
-  if (!compare.daytime) {
+  if (compare.status === 'data_quality_warning' || compare.data_quality_warning) {
+    return { tone: 'warning', label: 'DATA QUALITY WARNING', bannerClass: styles.verdictWarning };
+  }
+  if (compare.status === 'unavailable' || compare.status === 'skipped_invalid_inputs') {
+    return { tone: 'neutral', label: 'Verification Unavailable', bannerClass: styles.verdictNeutral };
+  }
+  if (compare.daytime === false || compare.status === 'nighttime_skipped') {
     return { tone: 'neutral', label: 'Low Irradiance · Skipped', bannerClass: styles.verdictNeutral };
   }
   if (!compare.deviation_detected) {
@@ -125,10 +133,11 @@ export function ActualReadingsPage() {
   const [pageSkip, setPageSkip] = useState(0);
   const pageSize = 25;
 
-  // Backend /compare comparison workflow state
+  // Backend /compare & post-save automatic verification state
   const [comparePlantId, setComparePlantId] = useState(requestedPlantId);
   const [compareReadingId, setCompareReadingId] = useState('');
   const [compareResult, setCompareResult] = useState(null);
+  const [postSaveVerification, setPostSaveVerification] = useState(null);
   const [compareLoading, setCompareLoading] = useState(false);
   const [compareError, setCompareError] = useState(null);
   const skipAutoCompareRef = useRef(false);
@@ -143,6 +152,7 @@ export function ActualReadingsPage() {
   const executeCompare = useCallback(
     async (plantIdTarget, { reading_id, forecast_id, persistAlert = false } = {}) => {
       if (!plantIdTarget) return;
+      setPostSaveVerification(null);
       setCompareLoading(true);
       setCompareError(null);
       try {
@@ -446,10 +456,14 @@ export function ActualReadingsPage() {
       <PageHeader
         breadcrumb="GENERATION · ACTUAL READINGS"
         title="Actual Readings"
-        subtitle="Record, filter, edit, and verify measured solar generation readings alongside irradiance and temperature values."
+        subtitle="Record real electricity output from your plant alongside sunlight and temperature, then verify it against saved forecasts."
         actions={
           <>
-            <Link to="/comparison" className="btn btn-secondary btn-sm">
+            <Link
+              to="/comparison"
+              className="btn btn-secondary btn-sm"
+              title="Open side-by-side forecast vs. actual comparison"
+            >
               <GitCompareArrows size={14} />
               <span>Compare Performance</span>
             </Link>
@@ -458,6 +472,7 @@ export function ActualReadingsPage() {
               className="btn btn-secondary btn-sm"
               onClick={() => loadData(true)}
               disabled={loading}
+              title="Reload readings and forecasts from the server"
             >
               <RefreshCw size={14} className={loading ? 'spin' : ''} />
               <span>Refresh</span>
@@ -471,6 +486,7 @@ export function ActualReadingsPage() {
                 setEditingReading(null);
                 setModalOpen(true);
               }}
+              title="Open the 5-step guided form to record a new actual generation reading"
             >
               <Plus size={15} />
               <span>Add Reading</span>
@@ -480,6 +496,15 @@ export function ActualReadingsPage() {
       />
 
       <ModuleSubNav label="Generation sections" items={GENERATION_TABS} />
+
+      <HelpPanel
+        storageKey="tejas.help.readings"
+        title="How Actual Readings Work"
+        summary="Actual readings are real measurements taken from your solar plant's meter or inverter — separate from forecasts (future estimates) and historical daily summaries."
+        needs="Your plant's measured power output (kW), sunlight intensity (kW/m²), and temperature readings."
+        firstAction="Use the button in the top-right bar for the 5-step guided entry form, or filter the table below."
+        outcome="TEJAS logs your reading and checks whether output matches the expected forecast for those weather conditions."
+      />
 
       {/* Summary Statistics (Derived Strictly From Filtered Readings) */}
       <section className="grid-kpis" aria-label="Telemetry summary">
@@ -495,6 +520,7 @@ export function ActualReadingsPage() {
           icon={Activity}
           tone="info"
           loading={loading}
+          helpText="Number of recorded actual readings matching your current filters."
         />
         <StatCard
           label="Peak AC Output"
@@ -509,6 +535,7 @@ export function ActualReadingsPage() {
           tone="accent"
           highlight={metrics.peakKw !== null}
           loading={loading}
+          helpText="Highest electrical power recorded during the selected time range."
         />
         <StatCard
           label="Mean Irradiation"
@@ -518,6 +545,7 @@ export function ActualReadingsPage() {
           icon={Flame}
           tone="success"
           loading={loading}
+          helpText="Average sunlight intensity reaching the panels across these readings."
         />
         <StatCard
           label="Peak Module Temp"
@@ -527,6 +555,7 @@ export function ActualReadingsPage() {
           icon={Thermometer}
           tone="warning"
           loading={loading}
+          helpText="Warmest solar panel surface temperature logged (very hot panels produce slightly less power)."
         />
       </section>
 
@@ -598,7 +627,162 @@ export function ActualReadingsPage() {
             </div>
           </div>
 
-          {compareError ? (
+          {postSaveVerification ? (
+            (() => {
+              const ver = postSaveVerification;
+              const verdict = getReadingVerdictMeta(ver);
+              const isDataQuality = ver.data_quality_warning || ver.status === 'data_quality_warning';
+              const isRetro = Boolean(ver.is_retrospective_estimate);
+              const isUnavailable = !ver.verification_available || ver.status === 'unavailable' || ver.status === 'skipped_invalid_inputs';
+              return (
+                <div className={styles.autoVerifyBox} aria-label="Automatic reading verification">
+                  <div className={styles.autoVerifyTop}>
+                    <div className={styles.badgeRow}>
+                      <StatusIndicator tone={verdict.tone} label={ver.expected_source_label} />
+                      {verdict.label !== ver.expected_source_label ? (
+                        <StatusIndicator tone={verdict.tone} label={verdict.label} />
+                      ) : (
+                        <StatusIndicator tone="neutral" label="Reading Preserved · Alert Suppressed" />
+                      )}
+                      {ver.forecast_id ? (
+                        <span className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                          Matched Forecast #{ver.forecast_id}
+                          {ver.time_gap_minutes !== null && ver.time_gap_minutes !== undefined
+                            ? ` (${ver.time_gap_minutes} min gap)`
+                            : ''}
+                        </span>
+                      ) : null}
+                      {isRetro ? (
+                        <span className="mono" style={{ fontSize: 11, color: 'var(--color-warning)' }}>
+                          Estimated from recorded weather ({ver.plant_timezone || 'local time'}; not saved in Forecast History)
+                        </span>
+                      ) : null}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setPostSaveVerification(null)}
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+
+                  {!isUnavailable ? (
+                    <div className={styles.compareGrid}>
+                      <div className={styles.compareCell}>
+                        <span className={styles.compareCellLabel}>
+                          {isRetro ? 'Retrospective Estimate' : 'Predicted Power'}
+                        </span>
+                        <span className={styles.compareCellVal} style={{ color: 'var(--color-predicted)' }}>
+                          {ver.predicted_power_kw !== null && ver.predicted_power_kw !== undefined
+                            ? `${Number(ver.predicted_power_kw).toLocaleString(undefined, { maximumFractionDigits: 2 })} kW`
+                            : '—'}
+                        </span>
+                        <span className={styles.compareCellMeta}>
+                          {ver.forecast_id
+                            ? `Forecast #${ver.forecast_id}`
+                            : isRetro
+                            ? 'RETROSPECTIVE MODEL ESTIMATE'
+                            : 'No baseline'}
+                        </span>
+                      </div>
+
+                      <div className={styles.compareCell}>
+                        <span className={styles.compareCellLabel}>Actual Power</span>
+                        <span className={styles.compareCellVal} style={{ color: 'var(--color-accent)' }}>
+                          {Number(ver.actual_power_kw).toLocaleString(undefined, { maximumFractionDigits: 2 })} kW
+                        </span>
+                        <span className={styles.compareCellMeta}>
+                          Reading #{ver.readingId ?? compareReadingId ?? '—'}
+                        </span>
+                      </div>
+
+                      <div className={styles.compareCell}>
+                        <span className={styles.compareCellLabel}>Residual</span>
+                        <span className={styles.compareCellVal}>
+                          {ver.residual_kw !== null && ver.residual_kw !== undefined
+                            ? `${ver.residual_kw >= 0 ? '+' : ''}${Number(ver.residual_kw).toLocaleString(undefined, { maximumFractionDigits: 2 })} kW`
+                            : '—'}
+                        </span>
+                        <span className={styles.compareCellMeta}>
+                          {ver.threshold_kw !== null && ver.threshold_kw !== undefined
+                            ? `Threshold: ±${Number(ver.threshold_kw).toLocaleString()} kW`
+                            : 'Data quality check'}
+                        </span>
+                      </div>
+
+                      <div className={styles.compareCell}>
+                        <span className={styles.compareCellLabel}>Deviation</span>
+                        <span className={styles.compareCellVal}>
+                          {ver.deviation_percent !== null && ver.deviation_percent !== undefined
+                            ? `${ver.deviation_percent}%`
+                            : '—'}
+                        </span>
+                        <span className={styles.compareCellMeta}>
+                          {ver.module_temperature_source || (ver.daytime === false ? 'Low sunlight' : 'Verified')}
+                        </span>
+                      </div>
+
+                      <div className={styles.compareCell}>
+                        <span className={styles.compareCellLabel}>Alert Outcome</span>
+                        <div style={{ marginTop: 2 }}>
+                          <StatusIndicator
+                            tone={isDataQuality ? 'warning' : ver.alert_id ? 'danger' : 'success'}
+                            label={
+                              isDataQuality
+                                ? 'Alert Suppressed'
+                                : ver.alert_generated
+                                ? `Alert #${ver.alert_id} Created`
+                                : ver.alert_id
+                                ? `Alert #${ver.alert_id} Active`
+                                : 'No Alert Needed'
+                            }
+                          />
+                        </div>
+                        <span className={styles.compareCellMeta}>
+                          {isDataQuality
+                            ? 'Invalid/suspicious data'
+                            : ver.severity
+                            ? `Severity: ${ver.severity}`
+                            : 'Within rules'}
+                        </span>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <div className={`${styles.verdictBanner} ${verdict.bannerClass}`}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        {isDataQuality ? <AlertTriangle size={15} style={{ color: 'var(--color-warning)', flexShrink: 0 }} /> : null}
+                        <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-primary)' }}>
+                          {ver.explanation}
+                        </span>
+                      </div>
+                      {isDataQuality && Array.isArray(ver.data_quality_reasons) && ver.data_quality_reasons.length > 0 ? (
+                        <ul className={styles.dqList}>
+                          {ver.data_quality_reasons.map((reasonText) => (
+                            <li key={reasonText}>{reasonText}</li>
+                          ))}
+                        </ul>
+                      ) : null}
+                      {Array.isArray(ver.operational_notes) && ver.operational_notes.length > 0 ? (
+                        <span className={styles.metaNote}>{ver.operational_notes.join(' ')}</span>
+                      ) : null}
+                    </div>
+                    {ver.alert_id ? (
+                      <Link
+                        to={`/alerts?plant_id=${encodeURIComponent(ver.plantId || comparePlantId)}`}
+                        className="btn btn-secondary btn-sm"
+                      >
+                        <CheckCircle2 size={13} />
+                        <span>{ver.alert_generated ? `Open Alert #${ver.alert_id}` : `View Alert #${ver.alert_id}`}</span>
+                      </Link>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })()
+          ) : compareError ? (
             <div className={`${styles.verdictBanner} ${styles.verdictNeutral}`}>
               <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
                 {compareError?.message ||
@@ -709,6 +893,11 @@ export function ActualReadingsPage() {
           activeChartMode === 'comparison'
             ? 'Aligned forecast and reading pairs within ±30 min tolerance (kW)'
             : 'Measured AC generation (kW) plotted against module temperature (°C)'
+        }
+        guide={
+          activeChartMode === 'comparison'
+            ? 'Amber area shows real measured generation (kW); dashed blue line shows the expected forecast estimate (kW).'
+            : 'Left axis shows real electricity output (kW); right axis shows solar panel surface temperature (°C).'
         }
         actions={
           <div className={styles.chartTabs} role="tablist" aria-label="Chart view mode">
@@ -992,11 +1181,26 @@ export function ActualReadingsPage() {
         defaultPlantId={plantFilter !== 'all' ? plantFilter : plants[0]?.plant_id}
         onClose={() => setModalOpen(false)}
         onSuccess={async (saved, m) => {
-          addToast({
-            tone: 'success',
-            title: m === 'edit' ? 'Reading Updated' : 'Reading Saved',
-            message: `${saved.plant_id}: ${Number(saved.actual_power_kw).toFixed(1)} kW (${saved.source})`,
-          });
+          const ver = saved?.verification || null;
+          if (ver?.data_quality_warning) {
+            addToast({
+              tone: 'warning',
+              title: 'Reading Saved — Data Quality Warning',
+              message: `${saved.plant_id}: check reading units or sensor plausibility (no alert created).`,
+            });
+          } else if (ver?.alert_generated && ver?.alert_id) {
+            addToast({
+              tone: 'warning',
+              title: `Reading Saved & Alert #${ver.alert_id} Created`,
+              message: `${saved.plant_id}: ${Number(saved.actual_power_kw).toFixed(1)} kW (${ver.expected_source_label})`,
+            });
+          } else {
+            addToast({
+              tone: 'success',
+              title: m === 'edit' ? 'Reading Updated' : 'Reading Saved',
+              message: `${saved.plant_id}: ${Number(saved.actual_power_kw).toFixed(1)} kW (${saved.source})`,
+            });
+          }
           if (saved?.plant_id && saved.plant_id !== comparePlantId) {
             skipAutoCompareRef.current = true;
             setComparePlantId(saved.plant_id);
@@ -1005,7 +1209,14 @@ export function ActualReadingsPage() {
             setCompareReadingId(String(saved.id));
           }
           await loadData(true);
-          if (saved?.plant_id) {
+          if (ver) {
+            setCompareError(null);
+            setPostSaveVerification({
+              ...ver,
+              readingId: saved.id,
+              plantId: saved.plant_id,
+            });
+          } else if (saved?.plant_id) {
             await executeCompare(saved.plant_id, {
               reading_id: saved.id,
               forecast_id: undefined,

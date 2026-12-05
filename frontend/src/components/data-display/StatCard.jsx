@@ -1,3 +1,4 @@
+import { MetricExplanation } from '../help/MetricExplanation';
 import styles from './StatCard.module.css';
 
 const TONE_CLASSES = {
@@ -26,6 +27,9 @@ export function StatCard({
   tone = 'accent',
   highlight = false,
   loading = false,
+  helpText,
+  helpDetailsTitle,
+  helpDetails,
 }) {
   return (
     <article className={`${styles.card} ${highlight ? styles.subtleGlow : ''}`}>
@@ -55,6 +59,13 @@ export function StatCard({
             {trend ? <span className={`mono ${styles.trend}`}>{trend}</span> : null}
           </div>
           {subtext ? <div className={styles.subtext}>{subtext}</div> : null}
+          {helpText || helpDetails ? (
+            <MetricExplanation
+              summary={helpText}
+              detailTitle={helpDetailsTitle}
+              detail={helpDetails}
+            />
+          ) : null}
         </>
       )}
     </article>

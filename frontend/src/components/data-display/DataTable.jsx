@@ -11,6 +11,8 @@ export function DataTable({
   loading = false,
   emptyTitle = 'No records found',
   emptyDescription,
+  emptyWhyItMatters,
+  emptyNextStep,
   pagination,
 }) {
   if (loading) {
@@ -18,7 +20,14 @@ export function DataTable({
   }
 
   if (!rows || rows.length === 0) {
-    return <EmptyState title={emptyTitle} description={emptyDescription} />;
+    return (
+      <EmptyState
+        title={emptyTitle}
+        description={emptyDescription}
+        whyItMatters={emptyWhyItMatters}
+        nextStep={emptyNextStep}
+      />
+    );
   }
 
   return (

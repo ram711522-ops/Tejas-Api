@@ -28,6 +28,7 @@ import { StatusIndicator } from '../components/data-display/StatusIndicator';
 import { EmptyState } from '../components/feedback/EmptyState';
 import { ErrorState } from '../components/feedback/ErrorState';
 import { LoadingState } from '../components/feedback/LoadingState';
+import { FieldHelp, HelpPanel } from '../components/help';
 import { ModuleSubNav } from '../components/layout/ModuleSubNav';
 import { MONITORING_TABS } from '../components/layout/moduleTabs';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -39,6 +40,9 @@ import styles from './ComparisonPage.module.css';
 function getComparisonVerdict(compare) {
   if (!compare) {
     return { tone: 'neutral', label: 'Not Run Yet', boxClass: styles.verdictNeutral };
+  }
+  if (compare.data_quality_warning) {
+    return { tone: 'warning', label: 'DATA QUALITY WARNING', boxClass: styles.verdictWarning };
   }
   if (!compare.daytime) {
     return { tone: 'neutral', label: 'Low Irradiance (Skipped)', boxClass: styles.verdictNeutral };
@@ -183,7 +187,13 @@ export function ComparisonPage() {
           : await previewComparison(selectedPlantId, params);
         setCompareResult(res);
 
-        if (persistAlert) {
+        if (res.data_quality_warning) {
+          addToast({
+            tone: 'warning',
+            title: 'Data Quality Warning',
+            message: `${selectedPlantId}: input data is suspicious; reading cannot be reliably assessed and alerts were suppressed.`,
+          });
+        } else if (persistAlert) {
           addToast({
             tone: res.alert_generated ? 'warning' : 'success',
             title: res.alert_generated ? 'Deviation Alert Created' : 'Comparison Complete',
@@ -218,6 +228,7 @@ export function ComparisonPage() {
   }, [selectedPlantId]);
 
   const verdict = getComparisonVerdict(compareResult);
+  const isDataQualityWarning = Boolean(compareResult?.data_quality_warning);
 
   return (
     <div className={styles.root}>
@@ -245,6 +256,15 @@ export function ComparisonPage() {
       />
 
       <ModuleSubNav label="Monitoring and Analytics sections" items={MONITORING_TABS} />
+
+      <HelpPanel
+        storageKey="tejas.help.comparison"
+        title="Comparing Expected vs. Actual Solar Generation"
+        summary="Check whether a solar plant produced as much electricity as expected. Large unexpected drops during daylight trigger operational alerts."
+        needs="At least one saved forecast and one actual reading for the selected plant."
+        firstAction="Select a plant (and optionally a specific reading or forecast), then click Compare Predicted vs Actual."
+        outcome="You will see the kW difference, allowed tolerance range, and an option to save a deviation alert if a shortfall is found."
+      />
 
       {loading && plants.length === 0 ? (
         <LoadingState variant="cards" cards={4} message="Loading plants, readings, and forecasts..." />
@@ -289,6 +309,7 @@ export function ComparisonPage() {
                     </option>
                   ))}
                 </select>
+                <FieldHelp description="Pick the solar site you want to audit." />
               </div>
 
               <div className={styles.field}>
@@ -308,6 +329,7 @@ export function ComparisonPage() {
                     </option>
                   ))}
                 </select>
+                <FieldHelp description="Measured output from the plant's meter/inverter." />
               </div>
 
               <div className={styles.field}>
@@ -328,6 +350,7 @@ export function ComparisonPage() {
                     </option>
                   ))}
                 </select>
+                <FieldHelp description="Expected electricity estimate to compare against." />
               </div>
             </div>
 
@@ -414,9 +437,31 @@ export function ComparisonPage() {
               </div>
 
               <div className={`${styles.verdictBanner} ${verdict.boxClass}`}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <StatusIndicator tone={verdict.tone} label={verdict.label} />
-                  <span className={styles.reasonText}>{compareResult.reason}</span>
+                <div className={styles.verdictContent}>
+                  <div className={styles.verdictBadgeRow}>
+                    <StatusIndicator tone={verdict.tone} label={verdict.label} />
+                    {isDataQualityWarning ? (
+                      <StatusIndicator tone="neutral" label="Suspicious Input · Alert Suppressed" />
+                    ) : null}
+                    <span className={styles.reasonText}>{compareResult.reason}</span>
+                  </div>
+                  {isDataQualityWarning ? (
+                    <div className={styles.dqDetails}>
+                      <p className={styles.dqSummary}>
+                        This reading cannot be reliably assessed against expected generation because its
+                        input data is suspicious. Normal-range status is withheld and operational
+                        deviation alerts are suppressed.
+                      </p>
+                      {Array.isArray(compareResult.data_quality_reasons) &&
+                      compareResult.data_quality_reasons.length > 0 ? (
+                        <ul className={styles.dqList}>
+                          {compareResult.data_quality_reasons.map((item) => (
+                            <li key={item}>{item}</li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
                 {compareResult.alert_generated ? (
                   <Link to="/alerts" className="btn btn-secondary btn-sm">
@@ -437,6 +482,7 @@ export function ComparisonPage() {
           <ChartCard
             title="Aligned Predicted vs. Actual Power Curve"
             subtitle="Matched forecast and actual reading pairs within ±30 minutes for the selected plant"
+            guide="Amber area shows measured plant power (kW); dashed blue line shows expected forecast power (kW). Wider gaps indicate under- or over-generation."
             loading={loading}
             isEmpty={alignedPairs.length === 0}
             emptyTitle="No aligned forecast/reading pairs in last 30 days"

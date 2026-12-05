@@ -63,6 +63,7 @@ export async function createReading(payload) {
   const cleanPayload = sanitizeReadingCreate(payload);
   const { data } = await apiClient.post('/readings', cleanPayload);
   invalidateApiCache('readings:');
+  invalidateApiCache('alerts:');
   return validateReadingResponse(data);
 }
 
@@ -70,6 +71,7 @@ export async function updateReading(readingId, payload) {
   const cleanPayload = sanitizeReadingUpdate(payload);
   const { data } = await apiClient.put(`/readings/${readingId}`, cleanPayload);
   invalidateApiCache('readings:');
+  invalidateApiCache('alerts:');
   return validateReadingResponse(data);
 }
 

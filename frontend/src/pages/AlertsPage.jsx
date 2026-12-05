@@ -27,6 +27,7 @@ import { EmptyState } from '../components/feedback/EmptyState';
 import { ErrorState } from '../components/feedback/ErrorState';
 import { LoadingState } from '../components/feedback/LoadingState';
 import { AlertFormModal } from '../components/forms/AlertFormModal';
+import { HelpPanel, StatusExplanation } from '../components/help';
 import { ModuleSubNav } from '../components/layout/ModuleSubNav';
 import { MONITORING_TABS } from '../components/layout/moduleTabs';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -284,6 +285,15 @@ export function AlertsPage() {
       />
 
       <ModuleSubNav label="Monitoring and Analytics sections" items={MONITORING_TABS} />
+
+      <HelpPanel
+        storageKey="tejas.help.alerts"
+        title="How Deviation Alerts Work"
+        summary="Alerts notify you automatically whenever a plant's actual electricity generation differs sharply from its weather-based forecast."
+        needs="A plant with both forecasts and actual readings."
+        firstAction="Click any alert in the list to inspect what happened and review its details."
+        outcome="Use Acknowledge to mark you are investigating, and Resolve once the plant issue is cleared."
+      />
 
       {/* Alerts Overview Summary Cards */}
       <section className="grid-kpis" aria-label="Alert summary counts">
@@ -615,6 +625,24 @@ export function AlertsPage() {
               <p style={{ fontSize: 13.5, color: 'var(--text-primary)', lineHeight: 1.5 }}>
                 {selectedAlert.message}
               </p>
+
+              <StatusExplanation
+                title={`Why This Matters (${String(selectedAlert.severity || 'medium').toUpperCase()} Priority)`}
+                meaning={
+                  selectedAlert.severity === 'high'
+                    ? 'Actual generation dropped or shifted substantially compared with expected output under similar sunlight, which may indicate inverter trips, outages, or heavy soiling.'
+                    : selectedAlert.severity === 'medium'
+                      ? 'Output differed noticeably from forecast expectations and warrants a routine check on inverter health or sensor readings.'
+                      : 'Minor output variance logged for tracking and historical review.'
+                }
+                nextStep={
+                  selectedAlert.status === 'open'
+                    ? 'Click Acknowledge while checking the site, or Resolve if already verified and fixed.'
+                    : selectedAlert.status === 'acknowledged'
+                      ? 'Click Resolve once generation output returns to normal.'
+                      : 'No action needed — this incident has been resolved.'
+                }
+              />
 
               <div className={styles.metaRows}>
                 <div className={styles.metaItem}>

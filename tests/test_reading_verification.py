@@ -376,3 +376,355 @@ def test_reading_persistence_survives_verification_failure(client, db_session):
     saved_row = db_session.get(Reading, body["id"])
     assert saved_row is not None
     assert saved_row.actual_power_kw == 3100.0
+
+
+def test_updating_reading_to_normal_resolves_active_alert_without_deleting_history(client, db_session):
+    reading_utc = datetime(2026, 12, 5, 7, 30, 0, tzinfo=timezone.utc)
+    forecast = Forecast(
+        plant_id="TEJAS001",
+        forecast_timestamp=reading_utc.replace(tzinfo=None),
+        predicted_power_kw=4000.0,
+        source="ml_model",
+        model_version="svr-pipeline-sklearn-1.8.0",
+    )
+    db_session.add(forecast)
+    db_session.commit()
+
+    resp_bad = client.post(
+        "/readings",
+        auth=AUTH,
+        json={
+            "plant_id": "TEJAS001",
+            "timestamp": reading_utc.isoformat(),
+            "ambient_temperature": 30.0,
+            "module_temperature": 44.0,
+            "irradiation": 0.80,
+            "actual_power_kw": 900.0,
+            "source": "scada",
+        },
+    )
+    assert resp_bad.status_code == 201
+    reading_id = resp_bad.json()["id"]
+    alert_id = resp_bad.json()["verification"]["alert_id"]
+    assert resp_bad.json()["verification"]["alert_generated"] is True
+    assert alert_id is not None
+
+    # Operator acknowledges the alert, then updates the reading to normal output
+    ack_resp = client.put(f"/alerts/{alert_id}", auth=AUTH, json={"status": "acknowledged"})
+    assert ack_resp.status_code == 200
+    assert ack_resp.json()["status"] == "acknowledged"
+
+    resp_norm = client.put(
+        f"/readings/{reading_id}",
+        auth=AUTH,
+        json={"actual_power_kw": 3950.0},
+    )
+    assert resp_norm.status_code == 200
+    ver = resp_norm.json()["verification"]
+    assert ver["status"] == "nominal"
+    assert ver["deviation_detected"] is False
+    assert ver["alert_generated"] is False
+    assert ver["alert_id"] is None
+
+    db_session.expire_all()
+    saved_alert = db_session.get(Alert, alert_id)
+    assert saved_alert is not None
+    assert saved_alert.status == "resolved"
+    assert saved_alert.resolved_at is not None
+
+
+def test_updating_reading_while_abnormal_retains_id_preserves_status_and_refreshes_metrics(client, db_session):
+    reading_utc = datetime(2026, 12, 5, 7, 30, 0, tzinfo=timezone.utc)
+    f_old = Forecast(
+        plant_id="TEJAS001",
+        forecast_timestamp=(reading_utc - timedelta(minutes=15)).replace(tzinfo=None),
+        predicted_power_kw=4000.0,
+        source="ml_model",
+        model_version="svr-pipeline-sklearn-1.8.0",
+    )
+    db_session.add(f_old)
+    db_session.commit()
+
+    resp1 = client.post(
+        "/readings",
+        auth=AUTH,
+        json={
+            "plant_id": "TEJAS001",
+            "timestamp": reading_utc.isoformat(),
+            "ambient_temperature": 31.0,
+            "module_temperature": 45.0,
+            "irradiation": 0.80,
+            "actual_power_kw": 1200.0,
+            "source": "scada",
+        },
+    )
+    assert resp1.status_code == 201
+    reading_id = resp1.json()["id"]
+    alert_id = resp1.json()["verification"]["alert_id"]
+    assert alert_id is not None
+
+    # Acknowledge existing alert and add a closer forecast so forecast_id also updates
+    client.put(f"/alerts/{alert_id}", auth=AUTH, json={"status": "acknowledged"})
+    f_closer = Forecast(
+        plant_id="TEJAS001",
+        forecast_timestamp=reading_utc.replace(tzinfo=None),
+        predicted_power_kw=4200.0,
+        source="ml_model",
+        model_version="svr-pipeline-sklearn-1.8.0",
+    )
+    db_session.add(f_closer)
+    db_session.commit()
+
+    resp2 = client.put(
+        f"/readings/{reading_id}",
+        auth=AUTH,
+        json={"actual_power_kw": 1050.0},
+    )
+    assert resp2.status_code == 200
+    v2 = resp2.json()["verification"]
+    assert v2["status"] == "deviation_detected"
+    assert v2["alert_generated"] is False
+    assert v2["alert_reused"] is True
+    assert v2["alert_id"] == alert_id
+    assert v2["alert_status"] == "acknowledged"
+
+    db_session.expire_all()
+    refreshed = db_session.get(Alert, alert_id)
+    assert refreshed is not None
+    assert refreshed.status == "acknowledged"
+    assert refreshed.resolved_at is None
+    assert refreshed.forecast_id == f_closer.id
+    assert refreshed.predicted_power_kw == 4200.0
+    assert refreshed.actual_power_kw == 1050.0
+    assert refreshed.residual_kw == -3150.0
+    assert refreshed.deviation_percent == pytest.approx(75.0)
+    assert refreshed.severity == "high"
+    assert f"[Forecast #{f_closer.id}]" in refreshed.message
+
+    total_alerts = db_session.scalar(
+        select(func.count()).select_from(Alert).where(Alert.reading_id == reading_id)
+    )
+    assert total_alerts == 1
+
+
+def test_updating_reading_to_data_quality_warning_resolves_active_alert_and_creates_none(client, db_session):
+    reading_utc = datetime(2026, 12, 5, 7, 30, 0, tzinfo=timezone.utc)
+    forecast = Forecast(
+        plant_id="TEJAS001",
+        forecast_timestamp=reading_utc.replace(tzinfo=None),
+        predicted_power_kw=4000.0,
+        source="ml_model",
+    )
+    db_session.add(forecast)
+    db_session.commit()
+
+    resp1 = client.post(
+        "/readings",
+        auth=AUTH,
+        json={
+            "plant_id": "TEJAS001",
+            "timestamp": reading_utc.isoformat(),
+            "ambient_temperature": 30.0,
+            "module_temperature": 44.0,
+            "irradiation": 0.78,
+            "actual_power_kw": 800.0,
+            "source": "scada",
+        },
+    )
+    assert resp1.status_code == 201
+    reading_id = resp1.json()["id"]
+    alert_id = resp1.json()["verification"]["alert_id"]
+    assert alert_id is not None
+
+    # Update reading above TEJAS001 rated capacity (5 MW = 5000 kW) -> data quality warning
+    resp_dq = client.put(
+        f"/readings/{reading_id}",
+        auth=AUTH,
+        json={"actual_power_kw": 6500.0},
+    )
+    assert resp_dq.status_code == 200
+    body_dq = resp_dq.json()
+    assert body_dq["actual_power_kw"] == 6500.0
+    ver = body_dq["verification"]
+    assert ver["status"] == "data_quality_warning"
+    assert ver["data_quality_warning"] is True
+    assert "exceeds_rated_capacity" in ver["data_quality_flags"]
+    assert ver["alert_generated"] is False
+    assert ver["alert_id"] is None
+
+    db_session.expire_all()
+    old_alert = db_session.get(Alert, alert_id)
+    assert old_alert is not None
+    assert old_alert.status == "resolved"
+    assert old_alert.resolved_at is not None
+
+    total_alerts = db_session.scalar(
+        select(func.count()).select_from(Alert).where(Alert.reading_id == reading_id)
+    )
+    assert total_alerts == 1
+
+
+def test_repeated_verification_does_not_create_duplicate_active_alerts(client, db_session):
+    reading_utc = datetime(2026, 12, 5, 7, 30, 0, tzinfo=timezone.utc)
+    forecast = Forecast(
+        plant_id="TEJAS001",
+        forecast_timestamp=reading_utc.replace(tzinfo=None),
+        predicted_power_kw=4000.0,
+        source="ml_model",
+    )
+    db_session.add(forecast)
+    db_session.commit()
+
+    resp1 = client.post(
+        "/readings",
+        auth=AUTH,
+        json={
+            "plant_id": "TEJAS001",
+            "timestamp": reading_utc.isoformat(),
+            "ambient_temperature": 30.0,
+            "module_temperature": 44.0,
+            "irradiation": 0.78,
+            "actual_power_kw": 900.0,
+            "source": "scada",
+        },
+    )
+    assert resp1.status_code == 201
+    reading_id = resp1.json()["id"]
+    first_alert_id = resp1.json()["verification"]["alert_id"]
+
+    # Repeated PUT verification and POST /compare must never create duplicate active alerts
+    resp_put = client.put(f"/readings/{reading_id}", auth=AUTH, json={"actual_power_kw": 950.0})
+    assert resp_put.status_code == 200
+    assert resp_put.json()["verification"]["alert_id"] == first_alert_id
+    assert resp_put.json()["verification"]["alert_generated"] is False
+
+    resp_cmp = client.post(
+        f"/plants/TEJAS001/compare",
+        auth=AUTH,
+        json={"forecast_id": forecast.id, "reading_id": reading_id, "create_alert": True},
+    )
+    assert resp_cmp.status_code == 200
+    assert resp_cmp.json()["alert_generated"] is False
+    assert resp_cmp.json()["alert"]["id"] == first_alert_id
+
+    active_count = db_session.scalar(
+        select(func.count())
+        .select_from(Alert)
+        .where(Alert.reading_id == reading_id, Alert.status.in_(("open", "acknowledged")))
+    )
+    assert active_count == 1
+
+
+def test_new_deviation_after_manual_resolution_creates_new_alert_without_reopening_old(client, db_session):
+    reading_utc = datetime(2026, 12, 5, 7, 30, 0, tzinfo=timezone.utc)
+    forecast = Forecast(
+        plant_id="TEJAS001",
+        forecast_timestamp=reading_utc.replace(tzinfo=None),
+        predicted_power_kw=4000.0,
+        source="ml_model",
+    )
+    db_session.add(forecast)
+    db_session.commit()
+
+    resp1 = client.post(
+        "/readings",
+        auth=AUTH,
+        json={
+            "plant_id": "TEJAS001",
+            "timestamp": reading_utc.isoformat(),
+            "ambient_temperature": 30.0,
+            "module_temperature": 44.0,
+            "irradiation": 0.78,
+            "actual_power_kw": 900.0,
+            "source": "scada",
+        },
+    )
+    assert resp1.status_code == 201
+    reading_id = resp1.json()["id"]
+    old_alert_id = resp1.json()["verification"]["alert_id"]
+
+    resolve_resp = client.put(f"/alerts/{old_alert_id}", auth=AUTH, json={"status": "resolved"})
+    assert resolve_resp.status_code == 200
+    old_resolved_at = db_session.get(Alert, old_alert_id).resolved_at
+
+    # Introduce a new deviation after operator resolved the first alert
+    resp2 = client.put(
+        f"/readings/{reading_id}",
+        auth=AUTH,
+        json={"actual_power_kw": 1150.0},
+    )
+    assert resp2.status_code == 200
+    v2 = resp2.json()["verification"]
+    new_alert_id = v2["alert_id"]
+    assert v2["alert_generated"] is True
+    assert v2["alert_reused"] is False
+    assert v2["alert_status"] == "open"
+    assert new_alert_id is not None
+    assert new_alert_id != old_alert_id
+
+    # Repeated verification of this new deviation must reuse the new active alert, not reopen old or duplicate
+    resp3 = client.put(
+        f"/readings/{reading_id}",
+        auth=AUTH,
+        json={"actual_power_kw": 1200.0},
+    )
+    assert resp3.status_code == 200
+    v3 = resp3.json()["verification"]
+    assert v3["alert_generated"] is False
+    assert v3["alert_reused"] is True
+    assert v3["alert_id"] == new_alert_id
+
+    db_session.expire_all()
+    old_row = db_session.get(Alert, old_alert_id)
+    new_row = db_session.get(Alert, new_alert_id)
+    assert old_row.status == "resolved"
+    assert old_row.resolved_at == old_resolved_at
+    assert old_row.actual_power_kw == 900.0
+
+    assert new_row.status == "open"
+    assert new_row.resolved_at is None
+    assert new_row.actual_power_kw == 1200.0
+
+
+def test_unavailable_verification_preserves_existing_active_alert(client, db_session):
+    reading_utc = datetime(2026, 12, 5, 7, 30, 0, tzinfo=timezone.utc)
+    forecast = Forecast(
+        plant_id="TEJAS001",
+        forecast_timestamp=reading_utc.replace(tzinfo=None),
+        predicted_power_kw=4000.0,
+        source="ml_model",
+    )
+    db_session.add(forecast)
+    db_session.commit()
+
+    resp1 = client.post(
+        "/readings",
+        auth=AUTH,
+        json={
+            "plant_id": "TEJAS001",
+            "timestamp": reading_utc.isoformat(),
+            "ambient_temperature": 30.0,
+            "module_temperature": 44.0,
+            "irradiation": 0.78,
+            "actual_power_kw": 900.0,
+            "source": "scada",
+        },
+    )
+    assert resp1.status_code == 201
+    reading_id = resp1.json()["id"]
+    alert_id = resp1.json()["verification"]["alert_id"]
+
+    with patch("alerts.service.verify_saved_reading", side_effect=RuntimeError("Verification crashed")):
+        resp2 = client.put(
+            f"/readings/{reading_id}",
+            auth=AUTH,
+            json={"actual_power_kw": 3950.0},
+        )
+    assert resp2.status_code == 200
+    assert resp2.json()["verification"]["status"] == "unavailable"
+
+    db_session.expire_all()
+    existing_alert = db_session.get(Alert, alert_id)
+    assert existing_alert is not None
+    assert existing_alert.status == "open"
+    assert existing_alert.resolved_at is None

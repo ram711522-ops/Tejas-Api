@@ -27,6 +27,7 @@ from readings.models import Reading
 logger = logging.getLogger("tejas.alerts")
 
 FORECAST_MATCH_TOLERANCE_MINUTES = 30
+ACTIVE_ALERT_STATUSES = ("open", "acknowledged")
 
 
 def _db_to_utc(value: datetime) -> datetime:
@@ -260,27 +261,98 @@ def find_closest_forecast_within_window(
     return best_forecast, int(round(best_diff_seconds / 60.0))
 
 
-def _find_existing_alert_for_reading(
+def _find_active_alerts_for_reading(
     db: Session,
     plant_id: str,
     reading_id: int,
-) -> Optional[Alert]:
+) -> list[Alert]:
     """
-    Idempotent lookup keyed on (plant_id, reading_id) so repeated verification never creates
-    duplicate operational alerts, including retrospective alerts where forecast_id IS NULL.
+    Return all active ('open' or 'acknowledged') alerts for (plant_id, reading_id), newest first.
+    Previously resolved alerts are excluded so they are never silently reopened.
     """
-    return (
+    return list(
         db.execute(
             select(Alert)
             .where(
                 Alert.plant_id == plant_id,
                 Alert.reading_id == reading_id,
+                Alert.status.in_(ACTIVE_ALERT_STATUSES),
             )
             .order_by(Alert.id.desc())
         )
         .scalars()
-        .first()
+        .all()
     )
+
+
+def _find_existing_alert_for_reading(
+    db: Session,
+    plant_id: str,
+    reading_id: int,
+) -> Optional[Alert]:
+    """Return the latest active alert for (plant_id, reading_id), if any."""
+    active_alerts = _find_active_alerts_for_reading(db, plant_id, reading_id)
+    return active_alerts[0] if active_alerts else None
+
+
+def _resolve_active_alerts_for_reading(
+    db: Session,
+    plant_id: str,
+    reading_id: int,
+) -> list[Alert]:
+    """
+    Resolve all active ('open' or 'acknowledged') alerts for a reading using current UTC time,
+    leaving historical records intact and untouched if already resolved.
+    """
+    active_alerts = _find_active_alerts_for_reading(db, plant_id, reading_id)
+    if not active_alerts:
+        return []
+
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    for alert in active_alerts:
+        alert.status = "resolved"
+        alert.resolved_at = now_utc
+
+    db.commit()
+    for alert in active_alerts:
+        db.refresh(alert)
+    return active_alerts
+
+
+def _sync_active_alert(
+    db: Session,
+    *,
+    active_alerts: list[Alert],
+    forecast_id: Optional[int],
+    predicted_power_kw: float,
+    actual_power_kw: float,
+    residual_kw: float,
+    deviation_percent: Optional[float],
+    severity: str,
+    message: str,
+) -> Alert:
+    """
+    Refresh metrics on the newest active alert while preserving its 'open' or 'acknowledged' status,
+    and resolve any stale duplicate active alerts for the same reading.
+    """
+    primary = active_alerts[0]
+    primary.forecast_id = forecast_id
+    primary.predicted_power_kw = predicted_power_kw
+    primary.actual_power_kw = actual_power_kw
+    primary.residual_kw = residual_kw
+    primary.deviation_percent = deviation_percent
+    primary.severity = severity
+    primary.message = message
+
+    if len(active_alerts) > 1:
+        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+        for duplicate in active_alerts[1:]:
+            duplicate.status = "resolved"
+            duplicate.resolved_at = now_utc
+
+    db.commit()
+    db.refresh(primary)
+    return primary
 
 
 def _get_forecast_for_plant(
@@ -368,10 +440,22 @@ def compare_and_alert(
 
     if quality["has_warning"]:
         reason = f"DATA QUALITY WARNING: {' '.join(quality['reasons'])}"[:255]
+        if create_alert:
+            _resolve_active_alerts_for_reading(db, plant_id, reading.id)
     elif evaluation["deviation_detected"] and create_alert:
-        existing = _find_existing_alert_for_reading(db, plant_id, reading.id)
-        if existing is not None:
-            alert_obj = existing
+        active_alerts = _find_active_alerts_for_reading(db, plant_id, reading.id)
+        if active_alerts:
+            alert_obj = _sync_active_alert(
+                db,
+                active_alerts=active_alerts,
+                forecast_id=forecast.id,
+                predicted_power_kw=float(forecast.predicted_power_kw),
+                actual_power_kw=float(reading.actual_power_kw),
+                residual_kw=evaluation["residual_kw"],
+                deviation_percent=evaluation["deviation_percent"],
+                severity=evaluation["severity"] or "medium",
+                message=reason,
+            )
         else:
             alert_obj = Alert(
                 plant_id=plant_id,
@@ -390,6 +474,8 @@ def compare_and_alert(
             db.commit()
             db.refresh(alert_obj)
             alert_generated = True
+    elif create_alert:
+        _resolve_active_alerts_for_reading(db, plant_id, reading.id)
 
     within_tol = gap_minutes <= FORECAST_MATCH_TOLERANCE_MINUTES if gap_minutes is not None else None
 
@@ -490,8 +576,15 @@ def verify_saved_reading(
             model_version = MODEL_VERSION
 
     # Priority Decision 2: Data quality warnings suppress operational fault alerts
+    # and resolve any previously active operational alert tied to this reading.
     if quality["has_warning"]:
+        resolved_alerts = _resolve_active_alerts_for_reading(db, plant.plant_id, reading.id) if create_alert else []
         dq_summary = " ".join(quality["reasons"])
+        resolved_note = (
+            f" Previously active Alert #{resolved_alerts[0].id} was automatically resolved."
+            if resolved_alerts
+            else ""
+        )
         return ReadingVerificationResult(
             status="data_quality_warning",
             verification_available=True,
@@ -517,7 +610,7 @@ def verify_saved_reading(
             alert_generated=False,
             explanation=(
                 f"DATA QUALITY WARNING: {dq_summary} "
-                "The reading was preserved without modification, and no operational generation alert was created."
+                f"The reading was preserved without modification, and no operational generation alert was created.{resolved_note}"
             ),
         )
 
@@ -540,19 +633,30 @@ def verify_saved_reading(
     alert_obj: Optional[Alert] = None
     alert_generated = False
     alert_reused = False
+    resolved_alerts: list[Alert] = []
 
     if evaluation["deviation_detected"] and create_alert:
-        existing = _find_existing_alert_for_reading(db, plant.plant_id, reading.id)
-        if existing is not None:
-            alert_obj = existing
+        prefix = (
+            f"[Forecast #{matched_forecast.id}] "
+            if matched_forecast is not None
+            else "[Retrospective SVR Estimate] "
+        )
+        alert_msg = f"{prefix}{evaluation['reason']}"[:255]
+        active_alerts = _find_active_alerts_for_reading(db, plant.plant_id, reading.id)
+        if active_alerts:
+            alert_obj = _sync_active_alert(
+                db,
+                active_alerts=active_alerts,
+                forecast_id=matched_forecast.id if matched_forecast else None,
+                predicted_power_kw=predicted_kw,
+                actual_power_kw=actual_kw,
+                residual_kw=residual_kw,
+                deviation_percent=evaluation["deviation_percent"],
+                severity=evaluation["severity"] or "medium",
+                message=alert_msg,
+            )
             alert_reused = True
         else:
-            prefix = (
-                f"[Forecast #{matched_forecast.id}] "
-                if matched_forecast is not None
-                else "[Retrospective SVR Estimate] "
-            )
-            alert_msg = f"{prefix}{evaluation['reason']}"[:255]
             alert_obj = Alert(
                 plant_id=plant.plant_id,
                 forecast_id=matched_forecast.id if matched_forecast else None,
@@ -570,6 +674,8 @@ def verify_saved_reading(
             db.commit()
             db.refresh(alert_obj)
             alert_generated = True
+    elif create_alert:
+        resolved_alerts = _resolve_active_alerts_for_reading(db, plant.plant_id, reading.id)
 
     if not evaluation["daytime"]:
         ver_status = "nighttime_skipped"
@@ -591,7 +697,10 @@ def verify_saved_reading(
     if alert_generated and alert_obj is not None:
         alert_note = f" Alert #{alert_obj.id} ({alert_obj.severity}) was created for operator review."
     elif alert_reused and alert_obj is not None:
-        alert_note = f" Existing Alert #{alert_obj.id} ({alert_obj.status}) already covers this reading."
+        alert_note = f" Active Alert #{alert_obj.id} ({alert_obj.status}) was updated with the latest comparison values."
+    elif resolved_alerts:
+        resolved_ids = ", ".join(f"#{a.id}" for a in resolved_alerts)
+        alert_note = f" Previously active Alert {resolved_ids} automatically resolved because no deviation remains."
 
     explanation = (
         f"Compared recorded output ({actual_kw:,.1f} kW) against {source_desc} of {predicted_kw:,.1f} kW "

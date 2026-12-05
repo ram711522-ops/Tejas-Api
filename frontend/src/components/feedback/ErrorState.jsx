@@ -2,16 +2,24 @@ import { AlertTriangle, RefreshCw } from 'lucide-react';
 import styles from './ErrorState.module.css';
 
 export function ErrorState({
-  title = 'Failed to load data',
+  title = 'Something went wrong while loading this section',
   error,
   message,
+  guidance,
   onRetry,
   retryLabel = 'Retry',
 }) {
   const displayMessage = error?.isAuthError
     ? `${message || error?.message || 'Unauthorized request.'} Verify HTTP Basic credentials in Settings → Profile & Access.`
-    : message || error?.message || 'An unexpected error occurred while contacting the backend.';
+    : message ||
+      error?.message ||
+      'We could not reach the TEJAS server. Check your connection and try again.';
   const statusTag = error?.status ? ` (HTTP ${error.status})` : '';
+  const helpfulNext =
+    guidance ||
+    (error?.isAuthError
+      ? 'Check your sign-in details in Connection Settings, then click Retry.'
+      : 'Check the Backend Status indicator at the top and click Retry.');
 
   return (
     <div className={styles.card} role="alert">
@@ -23,6 +31,9 @@ export function ErrorState({
             {statusTag}
           </div>
           <p className={styles.message}>{displayMessage}</p>
+          <p className={styles.message} style={{ opacity: 0.78 }}>
+            <strong>What to do next:</strong> {helpfulNext}
+          </p>
         </div>
       </div>
       {onRetry ? (

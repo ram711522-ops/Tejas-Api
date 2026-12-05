@@ -29,6 +29,7 @@ import { StatCard } from '../components/data-display/StatCard';
 import { StatusIndicator } from '../components/data-display/StatusIndicator';
 import { EmptyState } from '../components/feedback/EmptyState';
 import { ErrorState } from '../components/feedback/ErrorState';
+import { FieldHelp, HelpPanel } from '../components/help';
 import { PageHeader } from '../components/layout/PageHeader';
 import { useDashboardData } from '../hooks/useDashboardData';
 import { formatTimestamp } from '../utils/date';
@@ -285,10 +286,11 @@ export function OverviewDashboardPage() {
         <PageHeader
           eyebrow="Operations Centre"
           title="Solar Plant Operations Centre"
-          subtitle="Unable to load registered solar plants from backend."
+          subtitle="Check how your solar plant is performing today and what actions may be needed."
         />
         <ErrorState
           title="Failed to load solar plants"
+          message="We couldn't load your registered solar plants. Check your connection and try again."
           error={plantsError}
           onRetry={refresh}
         />
@@ -302,12 +304,14 @@ export function OverviewDashboardPage() {
         <PageHeader
           eyebrow="Operations Centre"
           title="Solar Plant Operations Centre"
-          subtitle="No solar power plants are currently registered."
+          subtitle="Get started by adding your first solar plant."
         />
         <EmptyState
           icon={Sun}
           title="No solar plants registered"
-          description="Register a solar facility first to view telemetry, generation forecasts, operational alerts, and recommended actions."
+          description="You haven't added any solar power sites yet."
+          whyItMatters="TEJAS needs at least one plant location and size before tracking generation, creating forecasts, or checking alerts."
+          nextStep="Click Register Solar Plant to add your first facility in about a minute."
           action={
             <Link to="/plants" className="btn btn-primary">
               Register Solar Plant
@@ -323,7 +327,7 @@ export function OverviewDashboardPage() {
       <PageHeader
         eyebrow="Operations Centre"
         title="Solar Plant Operations Centre"
-        subtitle="Real-time operating condition, generation performance, alerts, and next operational actions for the selected plant."
+        subtitle="See current electricity output, capacity usage, forecasts, and recommended actions for your selected solar plant."
         actions={
           <div className={styles.headerMeta}>
             {lastUpdated ? (
@@ -334,12 +338,22 @@ export function OverviewDashboardPage() {
               className="btn btn-secondary btn-sm"
               onClick={refresh}
               disabled={plantsLoading || telemetryLoading}
+              title="Reload the latest plant information, readings, forecasts, and alerts"
             >
               <RefreshCw size={14} />
               Refresh
             </button>
           </div>
         }
+      />
+
+      <HelpPanel
+        storageKey="tejas.help.overview"
+        title="How This Overview Works"
+        summary="This screen gives you a clear health check for one solar plant at a time, without requiring solar or technical expertise."
+        needs="At least one registered solar plant in Solar Plants."
+        firstAction="Pick a plant from the dropdown list directly below."
+        outcome="You will see current electricity output, today's total energy, any active alerts, and suggested next steps."
       />
 
       {/* Plant Selector & Real Specifications */}
@@ -361,6 +375,7 @@ export function OverviewDashboardPage() {
                 </option>
               ))}
             </select>
+            <FieldHelp description="All cards, charts, alerts, and actions below automatically update for the plant you choose here." />
           </div>
 
           {selectedPlant ? (
@@ -479,8 +494,11 @@ export function OverviewDashboardPage() {
               ? 'Could not retrieve readings for this plant.'
               : latestReading
                 ? `Recorded ${formatTimestamp(latestReading.timestamp)}`
-                : 'Record an actual reading to measure live plant output.'
+                : 'No generation data has been recorded for this plant yet.'
           }
+          helpText="Latest electricity output measured at the plant in kilowatts (kW)."
+          helpDetailsTitle="Understanding Actual Power"
+          helpDetails="Kilowatts (kW) measure instantaneous power being produced right now (1,000 kW = 1 MW). Record a reading under Generation if none appears."
         />
 
         <StatCard
@@ -503,6 +521,9 @@ export function OverviewDashboardPage() {
                 ).toLocaleString()} kW rated`
               : 'Requires installed capacity (MW) and a valid actual reading.'
           }
+          helpText="Shows how much of your plant's installed power capacity is currently being used."
+          helpDetailsTitle="Understanding Capacity Utilization"
+          helpDetails="At night or under heavy cloud cover, utilization is low or 0%. Around clear noon sun, higher percentages indicate strong plant output."
         />
 
         <StatCard
@@ -529,6 +550,9 @@ export function OverviewDashboardPage() {
               ? 'Readings unavailable for energy integration.'
               : todayEnergy.reason
           }
+          helpText="Total electrical energy produced today in kilowatt-hours (kWh)."
+          helpDetailsTitle="How Today's Energy Is Calculated"
+          helpDetails="TEJAS calculates energy across time when at least two timestamped readings are recorded today, rather than guessing energy from a single number."
         />
 
         <StatCard
@@ -544,6 +568,9 @@ export function OverviewDashboardPage() {
                 ? `${String(highestSeverityAlert.severity || 'open').toUpperCase()}: ${highestSeverityAlert.message}`
                 : 'No unresolved alerts for this plant.'
           }
+          helpText="Open warnings flagged when actual output dropped well below expected generation."
+          helpDetailsTitle="What Alerts Mean"
+          helpDetails="Active alerts highlight potential inverter trips, shading, or sensor discrepancies that should be reviewed in Monitoring & Analytics."
         />
       </section>
 
@@ -555,6 +582,7 @@ export function OverviewDashboardPage() {
             ? `Hourly recorded power (kW) compared with modelled forecast (kW) for ${selectedPlant.plant_name} (${selectedPlant.plant_id}).`
             : 'Hourly recorded power vs modelled forecast'
         }
+        guide="Amber area = actual electricity produced at the plant. Dashed blue line = estimated forecast. Missing hours stay blank rather than filled with guesses."
         loading={telemetryLoading}
         error={
           sectionErrors.readings && sectionErrors.forecasts ? sectionErrors.readings : null

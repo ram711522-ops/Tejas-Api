@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { createPlant, updatePlant } from '../../api/plantsApi';
+import { FieldHelp, FormSection } from '../help';
 import { LocationPicker } from './LocationPicker';
 import styles from './PlantFormModal.module.css';
 
@@ -214,8 +215,8 @@ export function PlantFormModal({ open, initialPlant = null, onClose, onSaved }) 
             </h2>
             <p className={styles.subtitle}>
               {isEdit
-                ? 'Update plant parameters. Plant ID is permanent and cannot be modified.'
-                : 'Add a new solar plant to MySQL for weather, prediction, and alert monitoring.'}
+                ? 'Update plant details, capacity, location, or panel angle. Plant ID stays fixed.'
+                : 'Add your solar site so TEJAS can look up weather, create forecasts, and track actual power output.'}
             </p>
           </div>
           <button
@@ -230,175 +231,233 @@ export function PlantFormModal({ open, initialPlant = null, onClose, onSaved }) 
         </div>
 
         <form className={styles.form} onSubmit={handleSubmit} noValidate>
-          <div className={styles.row2}>
-            <div className={styles.field}>
-              <label htmlFor="plant-id-input" className={styles.label}>
-                Plant ID<span className={styles.req}>*</span>
-              </label>
-              <input
-                id="plant-id-input"
-                type="text"
-                className={`input-field mono ${fieldErrors.plant_id ? styles.inputError : ''}`}
-                placeholder="e.g. TEJAS001"
-                value={values.plant_id}
-                onChange={(e) => setField('plant_id', e.target.value)}
-                disabled={isEdit || submitting}
-                maxLength={50}
-                required
-              />
-              {fieldErrors.plant_id ? (
-                <span className={styles.fieldError}>{fieldErrors.plant_id}</span>
-              ) : (
-                <span className={styles.hint}>Letters, digits, hyphens, underscores (max 50)</span>
-              )}
+          <FormSection
+            step="Section 1 of 3"
+            title="Basic Details & Capacity"
+            ariaLabel="Basic plant details and capacity"
+            description="Give this plant a unique short ID, readable name, installation type, and rated power size."
+          >
+            <div className={styles.row2}>
+              <div className={styles.field}>
+                <label htmlFor="plant-id-input" className={styles.label}>
+                  Plant ID<span className={styles.req}>*</span>
+                </label>
+                <input
+                  id="plant-id-input"
+                  type="text"
+                  className={`input-field mono ${fieldErrors.plant_id ? styles.inputError : ''}`}
+                  placeholder="e.g. TEJAS001"
+                  value={values.plant_id}
+                  onChange={(e) => setField('plant_id', e.target.value)}
+                  disabled={isEdit || submitting}
+                  maxLength={50}
+                  required
+                />
+                {fieldErrors.plant_id ? (
+                  <span className={styles.fieldError}>{fieldErrors.plant_id}</span>
+                ) : (
+                  <FieldHelp
+                    required
+                    description="Short permanent identifier used across TEJAS. Use letters, numbers, '-' or '_' only (max 50 characters)."
+                    example="TEJAS001"
+                  />
+                )}
+              </div>
+
+              <div className={styles.field}>
+                <label htmlFor="plant-type-input" className={styles.label}>
+                  Plant Type<span className={styles.req}>*</span>
+                </label>
+                <input
+                  id="plant-type-input"
+                  type="text"
+                  list="tejas-plant-types"
+                  className={`input-field ${fieldErrors.plant_type ? styles.inputError : ''}`}
+                  placeholder="e.g. grid_tied"
+                  value={values.plant_type}
+                  onChange={(e) => setField('plant_type', e.target.value)}
+                  disabled={submitting}
+                  maxLength={50}
+                  required
+                />
+                <datalist id="tejas-plant-types">
+                  {PLANT_TYPE_PRESETS.map((preset) => (
+                    <option key={preset} value={preset} />
+                  ))}
+                </datalist>
+                {fieldErrors.plant_type ? (
+                  <span className={styles.fieldError}>{fieldErrors.plant_type}</span>
+                ) : (
+                  <FieldHelp
+                    required
+                    description="Installation setup such as grid_tied, utility_scale, rooftop, hybrid, or off_grid."
+                    example="grid_tied"
+                  />
+                )}
+              </div>
             </div>
 
-            <div className={styles.field}>
-              <label htmlFor="plant-type-input" className={styles.label}>
-                Plant Type<span className={styles.req}>*</span>
-              </label>
-              <input
-                id="plant-type-input"
-                type="text"
-                list="tejas-plant-types"
-                className={`input-field ${fieldErrors.plant_type ? styles.inputError : ''}`}
-                placeholder="e.g. grid_tied"
-                value={values.plant_type}
-                onChange={(e) => setField('plant_type', e.target.value)}
-                disabled={submitting}
-                maxLength={50}
-                required
-              />
-              <datalist id="tejas-plant-types">
-                {PLANT_TYPE_PRESETS.map((preset) => (
-                  <option key={preset} value={preset} />
-                ))}
-              </datalist>
-              {fieldErrors.plant_type ? (
-                <span className={styles.fieldError}>{fieldErrors.plant_type}</span>
-              ) : null}
-            </div>
-          </div>
+            <div className={styles.row2}>
+              <div className={styles.field}>
+                <label htmlFor="plant-name-input" className={styles.label}>
+                  Plant Name<span className={styles.req}>*</span>
+                </label>
+                <input
+                  id="plant-name-input"
+                  type="text"
+                  className={`input-field ${fieldErrors.plant_name ? styles.inputError : ''}`}
+                  placeholder="e.g. Anantapur Solar Park"
+                  value={values.plant_name}
+                  onChange={(e) => setField('plant_name', e.target.value)}
+                  disabled={submitting}
+                  maxLength={100}
+                  required
+                />
+                {fieldErrors.plant_name ? (
+                  <span className={styles.fieldError}>{fieldErrors.plant_name}</span>
+                ) : (
+                  <FieldHelp
+                    required
+                    description="Friendly display name shown in dashboards, dropdowns, and reports."
+                    example="Anantapur Solar Park"
+                  />
+                )}
+              </div>
 
-          <div className={styles.row2}>
-            <div className={styles.field}>
-              <label htmlFor="plant-name-input" className={styles.label}>
-                Plant Name<span className={styles.req}>*</span>
-              </label>
-              <input
-                id="plant-name-input"
-                type="text"
-                className={`input-field ${fieldErrors.plant_name ? styles.inputError : ''}`}
-                placeholder="e.g. Anantapur Solar Park"
-                value={values.plant_name}
-                onChange={(e) => setField('plant_name', e.target.value)}
-                disabled={submitting}
-                maxLength={100}
-                required
-              />
-              {fieldErrors.plant_name ? (
-                <span className={styles.fieldError}>{fieldErrors.plant_name}</span>
-              ) : null}
+              <div className={styles.field}>
+                <label htmlFor="plant-capacity-input" className={styles.label}>
+                  Installed Capacity (MW)<span className={styles.req}>*</span>
+                </label>
+                <input
+                  id="plant-capacity-input"
+                  type="number"
+                  step="any"
+                  min="0.001"
+                  className={`input-field mono ${
+                    fieldErrors.installed_capacity_mw ? styles.inputError : ''
+                  }`}
+                  placeholder="e.g. 5.0"
+                  value={values.installed_capacity_mw}
+                  onChange={(e) => setField('installed_capacity_mw', e.target.value)}
+                  disabled={submitting}
+                  required
+                />
+                {fieldErrors.installed_capacity_mw ? (
+                  <span className={styles.fieldError}>{fieldErrors.installed_capacity_mw}</span>
+                ) : (
+                  <FieldHelp
+                    required
+                    unit="MW (Megawatts, 1 MW = 1,000 kW)"
+                    description="Maximum rated electrical capacity of the solar plant."
+                    example="5.0 (or 0.5 for a 500 kW rooftop system)"
+                  />
+                )}
+              </div>
             </div>
+          </FormSection>
 
-            <div className={styles.field}>
-              <label htmlFor="plant-capacity-input" className={styles.label}>
-                Installed Capacity (MW)<span className={styles.req}>*</span>
-              </label>
-              <input
-                id="plant-capacity-input"
-                type="number"
-                step="any"
-                min="0.001"
-                className={`input-field mono ${
-                  fieldErrors.installed_capacity_mw ? styles.inputError : ''
-                }`}
-                placeholder="e.g. 5.0"
-                value={values.installed_capacity_mw}
-                onChange={(e) => setField('installed_capacity_mw', e.target.value)}
-                disabled={submitting}
-                required
-              />
-              {fieldErrors.installed_capacity_mw ? (
-                <span className={styles.fieldError}>{fieldErrors.installed_capacity_mw}</span>
-              ) : null}
+          <FormSection
+            step="Section 2 of 3"
+            title="Site Location"
+            ariaLabel="Plant site coordinates and map"
+            description="Search a place name, click the map, or enter coordinates directly so TEJAS can fetch site weather."
+          >
+            <LocationPicker
+              latitude={values.latitude}
+              longitude={values.longitude}
+              address={locationMeta.address}
+              placeName={locationMeta.placeName}
+              latitudeError={fieldErrors.latitude}
+              longitudeError={fieldErrors.longitude}
+              disabled={submitting}
+              onLocationChange={({ latitude, longitude, address, placeName }) => {
+                setValues((prev) => ({
+                  ...prev,
+                  latitude: latitude === '' || latitude === null ? '' : String(latitude),
+                  longitude: longitude === '' || longitude === null ? '' : String(longitude),
+                }));
+                setLocationMeta({
+                  address: address || '',
+                  placeName: placeName || '',
+                });
+                setFieldErrors((prev) => {
+                  if (!prev.latitude && !prev.longitude) return prev;
+                  const next = { ...prev };
+                  delete next.latitude;
+                  delete next.longitude;
+                  return next;
+                });
+                if (submitError) setSubmitError('');
+              }}
+              onManualCoordinateChange={(field, val) => setField(field, val)}
+              onUsePlaceAsName={(name) => setField('plant_name', name.slice(0, 100))}
+            />
+          </FormSection>
+
+          <FormSection
+            step="Section 3 of 3"
+            title="Solar Panel Angle (Optional)"
+            ariaLabel="Optional panel orientation"
+            description="Leave blank if unknown. When provided, helps describe how panels are mounted."
+          >
+            <div className={styles.row2}>
+              <div className={styles.field}>
+                <label htmlFor="plant-tilt-input" className={styles.label}>
+                  Panel Tilt (°) <span className={styles.hint}>(optional, 0–90)</span>
+                </label>
+                <input
+                  id="plant-tilt-input"
+                  type="number"
+                  step="any"
+                  min="0"
+                  max="90"
+                  className={`input-field mono ${fieldErrors.tilt ? styles.inputError : ''}`}
+                  placeholder="e.g. 15"
+                  value={values.tilt}
+                  onChange={(e) => setField('tilt', e.target.value)}
+                  disabled={submitting}
+                />
+                {fieldErrors.tilt ? (
+                  <span className={styles.fieldError}>{fieldErrors.tilt}</span>
+                ) : (
+                  <FieldHelp
+                    optional
+                    unit="degrees (0–90°)"
+                    description="Angle of the panels relative to flat ground (0° = flat, 90° = vertical)."
+                    example="15"
+                  />
+                )}
+              </div>
+
+              <div className={styles.field}>
+                <label htmlFor="plant-azimuth-input" className={styles.label}>
+                  Panel Azimuth (°) <span className={styles.hint}>(optional, 0–360)</span>
+                </label>
+                <input
+                  id="plant-azimuth-input"
+                  type="number"
+                  step="any"
+                  min="0"
+                  max="360"
+                  className={`input-field mono ${fieldErrors.azimuth ? styles.inputError : ''}`}
+                  placeholder="e.g. 180"
+                  value={values.azimuth}
+                  onChange={(e) => setField('azimuth', e.target.value)}
+                  disabled={submitting}
+                />
+                {fieldErrors.azimuth ? (
+                  <span className={styles.fieldError}>{fieldErrors.azimuth}</span>
+                ) : (
+                  <FieldHelp
+                    optional
+                    unit="compass degrees (0–360°)"
+                    description="Direction panels face: 0° North, 90° East, 180° South, 270° West."
+                    example="180"
+                  />
+                )}
+              </div>
             </div>
-          </div>
-
-          <LocationPicker
-            latitude={values.latitude}
-            longitude={values.longitude}
-            address={locationMeta.address}
-            placeName={locationMeta.placeName}
-            latitudeError={fieldErrors.latitude}
-            longitudeError={fieldErrors.longitude}
-            disabled={submitting}
-            onLocationChange={({ latitude, longitude, address, placeName }) => {
-              setValues((prev) => ({
-                ...prev,
-                latitude: latitude === '' || latitude === null ? '' : String(latitude),
-                longitude: longitude === '' || longitude === null ? '' : String(longitude),
-              }));
-              setLocationMeta({
-                address: address || '',
-                placeName: placeName || '',
-              });
-              setFieldErrors((prev) => {
-                if (!prev.latitude && !prev.longitude) return prev;
-                const next = { ...prev };
-                delete next.latitude;
-                delete next.longitude;
-                return next;
-              });
-              if (submitError) setSubmitError('');
-            }}
-            onManualCoordinateChange={(field, val) => setField(field, val)}
-            onUsePlaceAsName={(name) => setField('plant_name', name.slice(0, 100))}
-          />
-
-          <div className={styles.row2}>
-            <div className={styles.field}>
-              <label htmlFor="plant-tilt-input" className={styles.label}>
-                Panel Tilt (°) <span className={styles.hint}>(optional, 0–90)</span>
-              </label>
-              <input
-                id="plant-tilt-input"
-                type="number"
-                step="any"
-                min="0"
-                max="90"
-                className={`input-field mono ${fieldErrors.tilt ? styles.inputError : ''}`}
-                placeholder="e.g. 15"
-                value={values.tilt}
-                onChange={(e) => setField('tilt', e.target.value)}
-                disabled={submitting}
-              />
-              {fieldErrors.tilt ? (
-                <span className={styles.fieldError}>{fieldErrors.tilt}</span>
-              ) : null}
-            </div>
-
-            <div className={styles.field}>
-              <label htmlFor="plant-azimuth-input" className={styles.label}>
-                Panel Azimuth (°) <span className={styles.hint}>(optional, 0–360)</span>
-              </label>
-              <input
-                id="plant-azimuth-input"
-                type="number"
-                step="any"
-                min="0"
-                max="360"
-                className={`input-field mono ${fieldErrors.azimuth ? styles.inputError : ''}`}
-                placeholder="e.g. 180"
-                value={values.azimuth}
-                onChange={(e) => setField('azimuth', e.target.value)}
-                disabled={submitting}
-              />
-              {fieldErrors.azimuth ? (
-                <span className={styles.fieldError}>{fieldErrors.azimuth}</span>
-              ) : null}
-            </div>
-          </div>
+          </FormSection>
 
           {submitError ? (
             <div className={styles.formErrorBanner} role="alert">

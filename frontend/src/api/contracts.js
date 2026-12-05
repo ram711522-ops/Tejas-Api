@@ -334,6 +334,12 @@ export function validateReadingResponse(data) {
   if (typeof obj.id !== 'number' || typeof obj.plant_id !== 'string') {
     throw new Error('Invalid reading response.');
   }
+  if (obj.verification !== undefined && obj.verification !== null) {
+    const ver = assertObject(obj.verification, 'reading.verification');
+    if (typeof ver.status !== 'string' || typeof ver.explanation !== 'string') {
+      throw new Error('Invalid reading verification response.');
+    }
+  }
   return obj;
 }
 

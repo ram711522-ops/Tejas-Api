@@ -34,6 +34,7 @@ import { ConfirmDialog } from '../components/feedback/ConfirmDialog';
 import { ErrorState } from '../components/feedback/ErrorState';
 import { FuturePredictionPanel } from '../components/forecasts/FuturePredictionPanel';
 import { ForecastFormModal } from '../components/forms/ForecastFormModal';
+import { HelpPanel } from '../components/help';
 import { PageHeader } from '../components/layout/PageHeader';
 import { useToast } from '../context/ToastContext';
 import { formatRelativeTime, formatTimestamp, getPresetDateRange } from '../utils/date';
@@ -447,7 +448,7 @@ export function ForecastsPage() {
       <PageHeader
         breadcrumb="FORECASTS"
         title="Future Prediction & Forecasts"
-        subtitle="Generate modelled future solar generation forecasts from weather predictions, save selected results, and manage forecast history."
+        subtitle="A forecast is an estimate of how much electricity your solar plant may generate in the future based on upcoming weather."
         actions={
           <>
             <button
@@ -455,6 +456,7 @@ export function ForecastsPage() {
               className="btn btn-secondary btn-sm"
               onClick={() => refreshAll(true)}
               disabled={plantsLoading || forecastsLoading}
+              title="Reload plants and saved forecasts from the server"
             >
               <RefreshCw
                 size={14}
@@ -471,12 +473,22 @@ export function ForecastsPage() {
                 setEditingForecast(null);
                 setModalOpen(true);
               }}
+              title="Manually record a forecast estimate into forecast history"
             >
               <Plus size={15} />
               <span>Log Forecast</span>
             </button>
           </>
         }
+      />
+
+      <HelpPanel
+        storageKey="tejas.help.forecasts"
+        title="Understanding Solar Forecasts"
+        summary="A forecast is an estimate of how much electricity your solar plant may generate in the future. Predictions are estimates only — never real plant readings."
+        needs="A registered solar plant, a future date, and an hour of the day."
+        firstAction="Choose a plant, date, and hour below to calculate an output preview."
+        outcome="You will see expected output in kilowatts (kW), the forecast weather conditions behind it, and an option to save it for later comparison."
       />
 
       {/* Section A: Generate Future Prediction */}
@@ -686,7 +698,9 @@ export function ForecastsPage() {
               rows={pagedRows}
               loading={forecastsLoading}
               emptyTitle="No saved forecasts found"
-              emptyDescription="Generate and save a future prediction in Section A above, adjust filters, or log a manual forecast record."
+              emptyDescription="No forecast is available for this plant yet. Create a forecast to compare expected generation with actual output."
+              emptyWhyItMatters="Saved forecasts let TEJAS alert you later if real plant output drops far below expectations."
+              emptyNextStep="Generate and save a prediction above, clear your filters, or click Log Forecast."
               pagination={
                 filteredForecasts.length > pageSize
                   ? {

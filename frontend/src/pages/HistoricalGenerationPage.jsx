@@ -30,6 +30,7 @@ import { StatusIndicator } from '../components/data-display/StatusIndicator';
 import { EmptyState } from '../components/feedback/EmptyState';
 import { ErrorState } from '../components/feedback/ErrorState';
 import { LoadingState } from '../components/feedback/LoadingState';
+import { FieldHelp, HelpPanel } from '../components/help';
 import { ModuleSubNav } from '../components/layout/ModuleSubNav';
 import { GENERATION_TABS } from '../components/layout/moduleTabs';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -333,6 +334,15 @@ export function HistoricalGenerationPage() {
 
       <ModuleSubNav label="Generation sections" items={GENERATION_TABS} />
 
+      <HelpPanel
+        storageKey="tejas.help.historical"
+        title="Viewing Past Daily Solar Generation"
+        summary="Inspect hour-by-hour actual electricity produced by a plant on any calendar date and spot the peak sunlight generation hour."
+        needs="At least one registered solar plant with recorded readings on the chosen date."
+        firstAction="Select a solar plant and calendar date, then click Load Historical Readings."
+        outcome="You will see daily summary totals, the highest output hour, an hourly chart, and a breakdown table."
+      />
+
       {loading ? (
         <LoadingState variant="cards" cards={4} message="Loading solar plants..." />
       ) : error && plants.length === 0 ? (
@@ -373,6 +383,7 @@ export function HistoricalGenerationPage() {
                     </option>
                   ))}
                 </select>
+                <FieldHelp description="Pick which solar plant's daily history you want to inspect." />
               </div>
 
               <div className={styles.field}>
@@ -386,6 +397,7 @@ export function HistoricalGenerationPage() {
                   value={selectedDate}
                   onChange={(e) => setSelectedDate(e.target.value)}
                 />
+                <FieldHelp description="Choose any past or current date to load hourly generation totals." />
               </div>
 
               <div className={styles.actionsCol}>

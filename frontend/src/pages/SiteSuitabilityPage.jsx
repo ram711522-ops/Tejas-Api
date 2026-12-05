@@ -15,6 +15,7 @@ import { StatusIndicator } from '../components/data-display/StatusIndicator';
 import { EmptyState } from '../components/feedback/EmptyState';
 import { ErrorState } from '../components/feedback/ErrorState';
 import { LoadingState } from '../components/feedback/LoadingState';
+import { FieldHelp, HelpPanel, InfoTooltip, StatusExplanation } from '../components/help';
 import { PageHeader } from '../components/layout/PageHeader';
 import { SiteSuitabilityMap } from '../components/maps/SiteSuitabilityMap';
 import styles from './SiteSuitabilityPage.module.css';
@@ -233,7 +234,16 @@ export function SiteSuitabilityPage() {
       <PageHeader
         breadcrumb="SITE SUITABILITY"
         title="Solar Site Suitability & Recommendations"
-        subtitle="On-demand district screening using 20-year irradiance, modelled PV yield, terrain slope, and optional mapped infrastructure."
+        subtitle="Explore which parts of a district receive strong sunlight and suitable terrain before starting detailed land surveys."
+      />
+
+      <HelpPanel
+        storageKey="tejas.help.siteSuitability"
+        title="How District Solar Screening Works"
+        summary="This tool screens districts using long-term sunlight, terrain elevation, and ground slope data. Highlighted spots are indicative screening areas only — not confirmed or available land parcels."
+        needs="A State and District from the lists below, plus an optional target size in Megawatts (MW)."
+        firstAction="Select a State and District, then run the analysis using the button in the form below."
+        outcome="You will see an interactive district map, ranked screening locations, data confidence notes, and next survey checks."
       />
 
       {/* Location Selection Form */}
@@ -278,6 +288,7 @@ export function SiteSuitabilityPage() {
                     </option>
                   ))}
                 </select>
+                <FieldHelp description="Pick the state where you want to evaluate solar potential." />
               </div>
 
               <div className={styles.fieldGroup}>
@@ -297,6 +308,7 @@ export function SiteSuitabilityPage() {
                     </option>
                   ))}
                 </select>
+                <FieldHelp description="Choose the district boundary to screen." />
               </div>
 
               <div className={styles.fieldGroup}>
@@ -314,6 +326,12 @@ export function SiteSuitabilityPage() {
                   className="input-field"
                   value={desiredCapacityMw}
                   onChange={(e) => handleCapacityChange(e.target.value)}
+                />
+                <FieldHelp
+                  optional
+                  unit="MW (Megawatts)"
+                  description="Used to estimate yearly energy yield at your planned project size (defaults to 1 MW equivalent if blank)."
+                  example="25"
                 />
               </div>
 
@@ -459,6 +477,16 @@ export function SiteSuitabilityPage() {
                 <span className={styles.metricHint}>
                   Status: {analysisResult.ranking_reliability}
                 </span>
+                <StatusExplanation
+                  meaning={
+                    analysisResult.ranking_reliability === 'reliable'
+                      ? 'Core climate and terrain datasets were verified for this district.'
+                      : analysisResult.ranking_reliability === 'insufficient_evidence'
+                        ? 'Too many source datasets were unavailable, so overall score and rank are withheld rather than guessed.'
+                        : 'Some environmental or grid datasets were incomplete; treat scores as provisional guidance.'
+                  }
+                  nextStep="Review provider availability below before comparing locations."
+                />
               </div>
 
               <div className={styles.metricBox}>
@@ -569,6 +597,13 @@ export function SiteSuitabilityPage() {
                   Click any indicative zone row or map marker to inspect full metrics, assumptions,
                   and field-verification steps.
                 </p>
+                <div style={{ marginTop: 6 }}>
+                  <InfoTooltip
+                    label="What do Suitability Score, Irradiation, Elevation & Slope mean?"
+                    title="Plain-English Guide to Screening Columns"
+                    summary="Suitability Score (0–100) indicates how suitable this area may be for installing a solar power plant based on the available assessment data. Solar GHI measures average daily sunlight reaching flat ground (higher = more sun). Elevation is height above sea level (meters). Slope measures steepness (flatter ground is easier and cheaper for solar mounting). Indicative locations are NOT confirmed land parcels."
+                  />
+                </div>
               </div>
             </div>
 

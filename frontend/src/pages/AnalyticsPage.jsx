@@ -39,6 +39,7 @@ import { ChartCard } from '../components/charts/ChartCard';
 import { StatCard } from '../components/data-display/StatCard';
 import { StatusIndicator } from '../components/data-display/StatusIndicator';
 import { ErrorState } from '../components/feedback/ErrorState';
+import { HelpPanel } from '../components/help';
 import { ModuleSubNav } from '../components/layout/ModuleSubNav';
 import { MONITORING_TABS } from '../components/layout/moduleTabs';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -336,6 +337,15 @@ export function AnalyticsPage() {
 
       <ModuleSubNav label="Monitoring and Analytics sections" items={MONITORING_TABS} />
 
+      <HelpPanel
+        storageKey="tejas.help.analytics"
+        title="How Solar Performance Analytics Work"
+        summary="Track long-term electricity generation patterns and see how closely saved forecasts matched actual plant performance over your selected date range."
+        needs="Logged actual readings (and saved forecasts for forecast accuracy metrics)."
+        firstAction="Use the plant, date range, and sunlight filters below to focus on the period you want to examine."
+        outcome="Metrics show real averages, peaks, and forecast error gaps; empty dashes (—) mean no matching forecast/reading pairs exist yet."
+      />
+
       {/* Unified Plant, Date Range & Time-of-Day Filters */}
       <section className={styles.toolbar} aria-label="Analytics filters">
         <div className={styles.toolbarTop}>
@@ -511,6 +521,7 @@ export function AnalyticsPage() {
               icon={Activity}
               tone="accent"
               loading={loading}
+              helpText="Typical kilowatt (kW) gap between forecasts and real output (smaller is better)."
             />
             <StatCard
               label="Root Mean Sq Error"
@@ -520,6 +531,7 @@ export function AnalyticsPage() {
               icon={BarChart3}
               tone="info"
               loading={loading}
+              helpText="Highlights big hourly prediction misses more strongly than the plain average."
             />
             <StatCard
               label="Mean Abs Pct Error"
@@ -529,6 +541,7 @@ export function AnalyticsPage() {
               icon={Compass}
               tone={accuracy.mapePercent > 15 ? 'warning' : 'success'}
               loading={loading}
+              helpText="Average percentage difference compared with real plant power."
             />
             <StatCard
               label="Pred vs Actual Drift"
@@ -542,6 +555,7 @@ export function AnalyticsPage() {
               icon={GitCompareArrows}
               tone="neutral"
               loading={loading}
+              helpText="Positive (+) means real output beat the forecast; negative (−) means output was lower than expected."
             />
           </section>
 
@@ -556,6 +570,11 @@ export function AnalyticsPage() {
               activeHeroMode === 'overlay'
                 ? 'Matched forecast and reading pairs within ±30 minute tolerance (kW)'
                 : 'Chronological measured AC output across all filtered SCADA/inverter readings (kW)'
+            }
+            guide={
+              activeHeroMode === 'overlay'
+                ? 'X-axis shows time; Y-axis shows power in kilowatts (kW). Compare the amber actual area against the dashed blue forecast line.'
+                : 'X-axis shows reading timestamp; Y-axis shows actual measured power output in kilowatts (kW).'
             }
             actions={
               <div className={styles.tabBar} role="tablist" aria-label="Primary analytics chart view">

@@ -335,7 +335,16 @@ def _compute_automatic_prediction(plant_id: str, db: Session):
             },
         },
     }
-
+    result["explanation"] = _build_future_prediction_explanation(
+        predicted_power_kw=result["predicted_power_kw"],
+        installed_capacity_kw=capacity_kw,
+        capacity_factor=result["capacity_factor"],
+        irradiation_kw_m2=irradiation,
+        ambient_temperature_c=ambient,
+        module_temperature_c=round(pred["module_temperature"], 2),
+        relative_humidity_percent=weather.get("relative_humidity_percent"),
+        prediction_exceeds_capacity=pred["prediction_exceeds_capacity"],
+    )
     return result, local_time
 
 

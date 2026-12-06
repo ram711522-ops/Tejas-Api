@@ -2,6 +2,7 @@ import { clearEl, el } from '../utils/dom.js';
 import { iconEl } from '../utils/icons.js';
 import { listAlerts } from '../api/alertsApi.js';
 import { deletePlant, listPlants } from '../api/plantsApi.js';
+import { runAutomaticPrediction } from '../api/predictionsApi.js';
 import { listReadings } from '../api/readingsApi.js';
 import { sumFleetCapacityMw } from '../utils/analytics.js';
 import { derivePlantStatus, PLANT_STATUS, PLANT_STATUS_TONE } from '../utils/dashboardSelectors.js';
@@ -22,7 +23,10 @@ export function mountPlantsPage(container) {
   let plants = [];
   let readings = [];
   let alerts = [];
-
+  let newPlantPrediction = null;
+  let newPlantPredictionError = null;
+  let predictingNewPlant = false;
+  let newlyRegisteredPlant = null;
   let search = '';
   let typeFilter = 'all';
   let viewMode = 'grid';
@@ -93,16 +97,35 @@ export function mountPlantsPage(container) {
           editingPlant = null;
           renderModals();
         },
-        onSaved: (saved, action) => {
+        onSaved: async (saved, action) => {
           formModalOpen = false;
           editingPlant = null;
           renderModals();
+
           addToast({
             tone: 'success',
             title: action === 'updated' ? 'Plant Updated' : 'Plant Registered',
             message: `${saved.plant_name} (${saved.plant_id}) saved successfully.`,
           });
+
           fetchAll(true);
+
+          if (action === 'created') {
+            newlyRegisteredPlant = saved;
+            newPlantPrediction = null;
+            newPlantPredictionError = null;
+            predictingNewPlant = true;
+            render();
+
+            try {
+              newPlantPrediction = await runAutomaticPrediction(saved.plant_id);
+            } catch (err) {
+              newPlantPredictionError = err?.message || 'Automatic prediction failed.';
+            } finally {
+              predictingNewPlant = false;
+              if (!destroyed) render();
+            }
+          }
         },
       });
     }
@@ -196,7 +219,97 @@ export function mountPlantsPage(container) {
         ),
       })
     );
+    // Newly registered plant prediction result
+    if (newlyRegisteredPlant) {
+      const predictionCard = el(
+        'section',
+        { className: 'surface-card pdp-card' },
 
+        el('h2', { className: 'pdp-cardTitle' }, 'Plant Registration & Generation Prediction'),
+
+        el(
+          'p',
+          { className: 'pdp-cardSubtitle' },
+          `${newlyRegisteredPlant.plant_name} · ${newlyRegisteredPlant.plant_id}`
+        )
+      );
+
+      if (predictingNewPlant) {
+        predictionCard.appendChild(
+          LoadingState({ message: 'Generating automatic solar power prediction...' })
+        );
+      } else if (newPlantPredictionError) {
+        predictionCard.appendChild(
+          el(
+            'div',
+            { className: 'pfm-formErrorBanner', role: 'alert' },
+            `Plant registered successfully, but prediction failed: ${newPlantPredictionError}`
+          )
+        );
+      } else if (newPlantPrediction) {
+        const explanation = newPlantPrediction.explanation;
+
+        predictionCard.appendChild(
+          el(
+            'div',
+            { className: 'pdp-predictionBox' },
+
+            el(
+              'div',
+              { className: 'pdp-predValueRow' },
+              el(
+                'div',
+                null,
+                el('div', { className: 'eyebrow' }, 'EXPECTED GENERATION'),
+                el(
+                  'div',
+                  { className: 'pdp-predPower' },
+                  `${Number(newPlantPrediction.predicted_power_kw).toLocaleString()} kW`
+                )
+              ),
+              StatusIndicator({
+                tone: 'info',
+                label: `Capacity Factor ${(Number(newPlantPrediction.capacity_factor) * 100).toFixed(1)}%`
+              })
+            ),
+
+            StatusIndicator({
+              tone: newPlantPrediction.forecast_saved ? 'success' : 'warning',
+              label: newPlantPrediction.forecast_saved
+                ? `Forecast Saved #${newPlantPrediction.forecast_id}`
+                : 'Forecast Not Saved'
+            }),
+
+            el('p', null, newPlantPrediction.scaling_note),
+
+            explanation
+              ? el(
+                'div',
+                null,
+                el('h3', null, explanation.title),
+                el('p', null, explanation.summary),
+                ...explanation.factors.map((factor) =>
+                  el(
+                    'div',
+                    { className: 'pdp-inputRow' },
+                    el('strong', null, factor.label),
+                    el('span', null, factor.detail)
+                  )
+                )
+              )
+              : null
+          )
+        );
+
+        if (newPlantPrediction.warning) {
+          predictionCard.appendChild(
+            el('p', { role: 'status' }, newPlantPrediction.warning)
+          );
+        }
+      }
+
+      page.appendChild(predictionCard);
+    }
     const typeSelect = el(
       'select',
       {
@@ -287,11 +400,11 @@ export function mountPlantsPage(container) {
             : 'Try clearing your search term or selecting a different plant type.',
           action: plants.length === 0
             ? el(
-                'button',
-                { type: 'button', className: 'btn btn-primary', onClick: () => { editingPlant = null; formModalOpen = true; renderModals(); } },
-                iconEl('plus', { size: 15 }),
-                el('span', null, 'Register Plant')
-              )
+              'button',
+              { type: 'button', className: 'btn btn-primary', onClick: () => { editingPlant = null; formModalOpen = true; renderModals(); } },
+              iconEl('plus', { size: 15 }),
+              el('span', null, 'Register Plant')
+            )
             : null,
         })
       );

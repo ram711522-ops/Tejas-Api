@@ -214,7 +214,10 @@ def run_scaled_prediction(
             detail="Prediction failed. Please try again.",
         )
 
-    raw_nonnegative = max(0.0, raw_prediction)
+    if irradiation <= config["daytime_irradiation"]:
+        raw_nonnegative = 0.0
+    else:
+        raw_nonnegative = max(0.0, raw_prediction)
     capacity_factor = raw_nonnegative / training_capacity_kw
     scaled_prediction = capacity_factor * capacity_kw
     limited_prediction = min(scaled_prediction, capacity_kw)

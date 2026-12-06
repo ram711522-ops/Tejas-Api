@@ -46,42 +46,54 @@ function ensureTimezoneTimestamp(value, field) {
 }
 
 export function sanitizePlantCreate(payload) {
-  const plant_id = String(payload.plant_id || '').trim();
   const plant_name = String(payload.plant_name || '').trim();
   const plant_type = String(payload.plant_type || '').trim();
 
-  if (!plant_id || plant_id.length > 50 || !PLANT_ID_REGEX.test(plant_id)) {
-    throw new Error('plant_id must be 1–50 characters of letters, digits, "-" or "_".');
-  }
   if (!plant_name || plant_name.length > 100) {
     throw new Error('plant_name must be 1–100 characters.');
   }
+
   if (!plant_type || plant_type.length > 50) {
     throw new Error('plant_type must be 1–50 characters.');
   }
 
   const latitude = assertFiniteNumber(Number(payload.latitude), 'latitude');
   const longitude = assertFiniteNumber(Number(payload.longitude), 'longitude');
-  const installed_capacity_mw = assertFiniteNumber(Number(payload.installed_capacity_mw), 'installed_capacity_mw');
+  const installed_capacity_mw = assertFiniteNumber(
+    Number(payload.installed_capacity_mw),
+    'installed_capacity_mw'
+  );
 
-  if (latitude < -90 || latitude > 90) throw new Error('latitude must be between -90 and 90.');
-  if (longitude < -180 || longitude > 180) throw new Error('longitude must be between -180 and 180.');
-  if (installed_capacity_mw <= 0) throw new Error('installed_capacity_mw must be greater than 0.');
+  if (latitude < -90 || latitude > 90) {
+    throw new Error('latitude must be between -90 and 90.');
+  }
+
+  if (longitude < -180 || longitude > 180) {
+    throw new Error('longitude must be between -180 and 180.');
+  }
+
+  if (installed_capacity_mw <= 0) {
+    throw new Error('installed_capacity_mw must be greater than 0.');
+  }
 
   const out = {
-    plant_id,
     plant_name,
     plant_type,
     latitude,
     longitude,
     installed_capacity_mw,
-    tilt: payload.tilt !== undefined && payload.tilt !== null && payload.tilt !== '' ? assertFiniteNumber(Number(payload.tilt), 'tilt') : null,
-    azimuth: payload.azimuth !== undefined && payload.azimuth !== null && payload.azimuth !== '' ? assertFiniteNumber(Number(payload.azimuth), 'azimuth') : null,
+    tilt: payload.tilt !== undefined && payload.tilt !== null && payload.tilt !== ''
+      ? assertFiniteNumber(Number(payload.tilt), 'tilt')
+      : null,
+    azimuth: payload.azimuth !== undefined && payload.azimuth !== null && payload.azimuth !== ''
+      ? assertFiniteNumber(Number(payload.azimuth), 'azimuth')
+      : null,
   };
 
   if (out.tilt !== null && (out.tilt < 0 || out.tilt > 90)) {
     throw new Error('tilt must be between 0 and 90.');
   }
+
   if (out.azimuth !== null && (out.azimuth < 0 || out.azimuth > 360)) {
     throw new Error('azimuth must be between 0 and 360.');
   }

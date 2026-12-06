@@ -83,9 +83,6 @@ class PlantCreate(PlantBase):
     # instead of being silently ignored.
     model_config = ConfigDict(extra="forbid")
 
-    plant_id: PlantId
-
-
 # --------------------------------------------------
 # 4. Update: changing an existing plant (partial update)
 # --------------------------------------------------

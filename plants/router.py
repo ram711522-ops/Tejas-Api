@@ -11,6 +11,7 @@ DELETE /plants/{plant_id}   Delete a plant
 
 import logging
 from typing import Annotated
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
@@ -97,7 +98,7 @@ def raise_database_error(
 def create_plant(data: PlantCreate, db: DbSession):
 
     plant = Plant(
-        plant_id=data.plant_id,
+        plant_id=f"TEMP-{uuid4().hex}",
         plant_name=data.plant_name,
         plant_type=data.plant_type,
         latitude=data.latitude,
@@ -109,6 +110,13 @@ def create_plant(data: PlantCreate, db: DbSession):
 
     try:
         db.add(plant)
+
+        # Generate the internal database ID first.
+        db.flush()
+
+        # Generate the public Plant ID.
+        plant.plant_id = f"TEJAS-{plant.id:04d}"
+
         db.commit()
         db.refresh(plant)
 
@@ -117,7 +125,7 @@ def create_plant(data: PlantCreate, db: DbSession):
 
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="A plant with this plant_id already exists.",
+            detail="Generated Plant ID conflicts with existing database data.",
         ) from None
 
     except SQLAlchemyError as error:

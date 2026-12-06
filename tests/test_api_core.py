@@ -114,7 +114,6 @@ def test_predict_endpoint_auth_and_validation(client):
 
 def test_plants_crud_and_weather_route(client):
     plant_payload = {
-        "plant_id": "TEJAS001",
         "plant_name": "Tejas Alpha",
         "plant_type": "utility",
         "latitude": 18.5204,
@@ -124,19 +123,25 @@ def test_plants_crud_and_weather_route(client):
         "azimuth": 180.0,
     }
 
+    # Register plant without supplying a Plant ID.
     created = client.post("/plants", json=plant_payload, auth=AUTH)
     assert created.status_code == 201
-    assert created.json()["plant_id"] == "TEJAS001"
 
-    dup = client.post("/plants", json=plant_payload, auth=AUTH)
-    assert dup.status_code == 409
+    plant_id = created.json()["plant_id"]
+    assert plant_id.startswith("TEJAS-")
+    assert plant_id[6:].isdigit()
+
+    # Registering another plant should generate a different ID.
+    second_created = client.post("/plants", json=plant_payload, auth=AUTH)
+    assert second_created.status_code == 201
+    assert second_created.json()["plant_id"] != plant_id
 
     listed = client.get("/plants", auth=AUTH)
     assert listed.status_code == 200
-    assert len(listed.json()) == 1
+    assert len(listed.json()) == 2
 
     updated = client.put(
-        "/plants/TEJAS001",
+        f"/plants/{plant_id}",
         json={"plant_name": "Tejas Alpha Updated"},
         auth=AUTH,
     )
@@ -153,21 +158,26 @@ def test_plants_crud_and_weather_route(client):
         "irradiation_kw_m2": 0.7,
         "units": {"temperature": "°C", "humidity": "%", "radiation": "W/m²"},
     }
+
     with patch("weather.router.fetch_current_weather", return_value=mock_weather):
-        weather_resp = client.get("/plants/TEJAS001/weather", auth=AUTH)
+        weather_resp = client.get(
+            f"/plants/{plant_id}/weather",
+            auth=AUTH,
+        )
+
     assert weather_resp.status_code == 200
     assert weather_resp.json()["weather"]["irradiation_kw_m2"] == 0.7
 
-    deleted = client.delete("/plants/TEJAS001", auth=AUTH)
+    deleted = client.delete(f"/plants/{plant_id}", auth=AUTH)
     assert deleted.status_code == 204
-    assert client.get("/plants/TEJAS001", auth=AUTH).status_code == 404
+    assert client.get(f"/plants/{plant_id}", auth=AUTH).status_code == 404
+
 
 
 def test_forecasts_readings_compare_and_alerts_flow(client):
-    client.post(
+    plant_response = client.post(
         "/plants",
         json={
-            "plant_id": "TEJAS001",
             "plant_name": "Tejas Alpha",
             "plant_type": "utility",
             "latitude": 18.5204,
@@ -177,11 +187,14 @@ def test_forecasts_readings_compare_and_alerts_flow(client):
         auth=AUTH,
     )
 
+    assert plant_response.status_code == 201
+    plant_id = plant_response.json()["plant_id"]
+
     # Naive timestamp must be rejected with 422
     bad_forecast = client.post(
         "/forecasts",
         json={
-            "plant_id": "TEJAS001",
+            "plant_id": plant_id,
             "forecast_timestamp": "2026-11-30T12:00:00",
             "predicted_power_kw": 7000.0,
             "source": "ml_model",
@@ -193,7 +206,7 @@ def test_forecasts_readings_compare_and_alerts_flow(client):
     forecast_resp = client.post(
         "/forecasts",
         json={
-            "plant_id": "TEJAS001",
+            "plant_id": plant_id,
             "forecast_timestamp": "2026-11-30T12:00:00Z",
             "predicted_power_kw": 7000.0,
             "source": "ml_model",
@@ -207,7 +220,7 @@ def test_forecasts_readings_compare_and_alerts_flow(client):
     reading_resp = client.post(
         "/readings",
         json={
-            "plant_id": "TEJAS001",
+            "plant_id": plant_id,
             "timestamp": "2026-11-30T12:00:00Z",
             "ambient_temperature": 31.0,
             "module_temperature": 44.0,
@@ -221,7 +234,6 @@ def test_forecasts_readings_compare_and_alerts_flow(client):
     reading_body = reading_resp.json()
     reading_id = reading_body["id"]
 
-    # 1-4. POST /readings automatically verifies against the matching saved forecast and generates one alert
     ver = reading_body["verification"]
     assert ver is not None
     assert ver["comparison_mode"] == "saved_forecast"
@@ -240,9 +252,9 @@ def test_forecasts_readings_compare_and_alerts_flow(client):
     alert_id = ver["alert_id"]
     assert alert_id is not None
 
-    # 5. GET comparison remains strictly read-only
+    # GET comparison remains read-only
     preview_cmp = client.get(
-        f"/plants/TEJAS001/compare?forecast_id={forecast_id}&reading_id={reading_id}",
+        f"/plants/{plant_id}/compare?forecast_id={forecast_id}&reading_id={reading_id}",
         auth=AUTH,
     )
     assert preview_cmp.status_code == 200
@@ -250,8 +262,8 @@ def test_forecasts_readings_compare_and_alerts_flow(client):
     assert preview_cmp.json()["residual_kw"] == -5800.0
     assert preview_cmp.json()["alert_generated"] is False
 
-    # 6-7. Subsequent POST comparison is idempotent (reuses existing linked alert, no duplicate)
-    run_cmp = client.post("/plants/TEJAS001/compare", auth=AUTH)
+    # POST comparison is idempotent
+    run_cmp = client.post(f"/plants/{plant_id}/compare", auth=AUTH)
     assert run_cmp.status_code == 200
     run_body = run_cmp.json()
     assert run_body["alert_generated"] is False
@@ -260,8 +272,11 @@ def test_forecasts_readings_compare_and_alerts_flow(client):
     assert run_body["alert"]["reading_id"] == reading_id
     assert run_body["alert"]["forecast_id"] == forecast_id
 
-    # 8. Only one alert exists for the reading
-    alerts_list = client.get("/alerts?plant_id=TEJAS001&status=open", auth=AUTH)
+    # Only one alert exists for the reading
+    alerts_list = client.get(
+        f"/alerts?plant_id={plant_id}&status=open",
+        auth=AUTH,
+    )
     assert alerts_list.status_code == 200
     alerts_data = alerts_list.json()
     assert len(alerts_data) == 1
@@ -269,8 +284,12 @@ def test_forecasts_readings_compare_and_alerts_flow(client):
     assert alerts_data[0]["reading_id"] == reading_id
     assert alerts_data[0]["forecast_id"] == forecast_id
 
-    # 9. Resolve alert lifecycle remains intact
-    resolved = client.put(f"/alerts/{alert_id}", json={"status": "resolved"}, auth=AUTH)
+    # Resolve alert lifecycle
+    resolved = client.put(
+        f"/alerts/{alert_id}",
+        json={"status": "resolved"},
+        auth=AUTH,
+    )
     assert resolved.status_code == 200
     assert resolved.json()["status"] == "resolved"
     assert resolved.json()["resolved_at"] is not None

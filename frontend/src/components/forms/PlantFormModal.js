@@ -4,12 +4,9 @@ import { createPlant, updatePlant } from '../../api/plantsApi.js';
 import { createLocationPicker } from './LocationPicker.js';
 
 const PLANT_TYPE_PRESETS = ['grid_tied', 'utility_scale', 'rooftop', 'hybrid', 'off_grid'];
-const PLANT_ID_REGEX = /^[A-Za-z0-9_-]+$/;
-
 function buildInitialValues(plant) {
   if (!plant) {
     return {
-      plant_id: '',
       plant_name: '',
       plant_type: 'grid_tied',
       installed_capacity_mw: '',
@@ -20,7 +17,6 @@ function buildInitialValues(plant) {
     };
   }
   return {
-    plant_id: plant.plant_id || '',
     plant_name: plant.plant_name || '',
     plant_type: plant.plant_type || 'grid_tied',
     installed_capacity_mw:
@@ -36,7 +32,7 @@ function buildInitialValues(plant) {
 
 export function mountPlantFormModal(container, { open, initialPlant = null, onClose, onSaved }) {
   clearEl(container);
-  if (!open) return () => {};
+  if (!open) return () => { };
 
   const isEdit = Boolean(initialPlant);
   let values = buildInitialValues(initialPlant);
@@ -61,15 +57,9 @@ export function mountPlantFormModal(container, { open, initialPlant = null, onCl
 
   const validate = () => {
     const errors = {};
-    const pid = values.plant_id.trim();
     const pname = values.plant_name.trim();
     const ptype = values.plant_type.trim();
 
-    if (!isEdit) {
-      if (!pid) errors.plant_id = 'Plant ID is required.';
-      else if (pid.length > 50) errors.plant_id = 'Plant ID must be at most 50 characters.';
-      else if (!PLANT_ID_REGEX.test(pid)) errors.plant_id = 'Only letters, numbers, "-" and "_" are allowed.';
-    }
     if (!pname) errors.plant_name = 'Plant name is required.';
     else if (pname.length > 100) errors.plant_name = 'Plant name must be at most 100 characters.';
 
@@ -166,12 +156,10 @@ export function mountPlantFormModal(container, { open, initialPlant = null, onCl
           };
           const saved = isEdit
             ? await updatePlant(initialPlant.plant_id, payload)
-            : await createPlant({ plant_id: values.plant_id.trim(), ...payload });
+            : await createPlant(payload);
           onSaved?.(saved, isEdit ? 'updated' : 'created');
         } catch (err) {
-          if (err?.status === 409) {
-            fieldErrors = { plant_id: err.message || 'A plant with this plant_id already exists.' };
-          } else if (err?.fieldErrors && Object.keys(err.fieldErrors).length > 0) {
+          if (err?.fieldErrors && Object.keys(err.fieldErrors).length > 0) {
             fieldErrors = err.fieldErrors;
           }
           submitError = err?.message || 'Could not save plant.';
@@ -181,17 +169,6 @@ export function mountPlantFormModal(container, { open, initialPlant = null, onCl
       },
     });
 
-    const pidInput = el('input', {
-      id: 'plant-id-input',
-      type: 'text',
-      className: `input-field mono ${fieldErrors.plant_id ? 'pfm-inputError' : ''}`,
-      placeholder: 'e.g. TEJAS001',
-      value: values.plant_id,
-      disabled: isEdit || submitting,
-      maxlength: 50,
-      required: true,
-      onInput: (e) => setField('plant_id', e.target.value),
-    });
 
     const ptypeInput = el('input', {
       id: 'plant-type-input',
@@ -236,45 +213,23 @@ export function mountPlantFormModal(container, { open, initialPlant = null, onCl
     form.appendChild(
       el(
         'div',
-        { className: 'pfm-row2' },
+        { className: 'pfm-field' },
         el(
-          'div',
-          { className: 'pfm-field' },
-          el('label', { for: 'plant-id-input', className: 'pfm-label' }, 'Plant ID', el('span', { className: 'pfm-req' }, '*')),
-          pidInput,
-          fieldErrors.plant_id
-            ? el('span', { className: 'pfm-fieldError' }, fieldErrors.plant_id)
-            : el('span', { className: 'pfm-hint' }, 'Letters, digits, hyphens, underscores (max 50)')
+          'label',
+          { for: 'plant-type-input', className: 'pfm-label' },
+          'Plant Type',
+          el('span', { className: 'pfm-req' }, '*')
         ),
+        ptypeInput,
+        datalist,
         el(
-          'div',
-          { className: 'pfm-field' },
-          el('label', { for: 'plant-type-input', className: 'pfm-label' }, 'Plant Type', el('span', { className: 'pfm-req' }, '*')),
-          ptypeInput,
-          datalist,
-          fieldErrors.plant_type ? el('span', { className: 'pfm-fieldError' }, fieldErrors.plant_type) : null
-        )
-      )
-    );
-
-    form.appendChild(
-      el(
-        'div',
-        { className: 'pfm-row2' },
-        el(
-          'div',
-          { className: 'pfm-field' },
-          el('label', { for: 'plant-name-input', className: 'pfm-label' }, 'Plant Name', el('span', { className: 'pfm-req' }, '*')),
-          pnameInput,
-          fieldErrors.plant_name ? el('span', { className: 'pfm-fieldError' }, fieldErrors.plant_name) : null
+          'span',
+          { className: 'pfm-hint' },
+          'Plant ID will be generated automatically after registration.'
         ),
-        el(
-          'div',
-          { className: 'pfm-field' },
-          el('label', { for: 'plant-capacity-input', className: 'pfm-label' }, 'Installed Capacity (MW)', el('span', { className: 'pfm-req' }, '*')),
-          capInput,
-          fieldErrors.installed_capacity_mw ? el('span', { className: 'pfm-fieldError' }, fieldErrors.installed_capacity_mw) : null
-        )
+        fieldErrors.plant_type
+          ? el('span', { className: 'pfm-fieldError' }, fieldErrors.plant_type)
+          : null
       )
     );
 

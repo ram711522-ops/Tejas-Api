@@ -5,8 +5,6 @@ import { listPlants } from '../api/plantsApi.js';
 import { fetchAllReadingsInRange } from '../api/readingsApi.js';
 import { computeGenerationSummary } from '../utils/analytics.js';
 import { formatHour12Label, formatTimestamp, getLocalYmdDate } from '../utils/date.js';
-import { GENERATION_TABS } from '../components/layout/moduleTabs.js';
-import { ModuleSubNav } from '../components/layout/ModuleSubNav.js';
 import { PageHeader } from '../components/layout/PageHeader.js';
 import { DataTable } from '../components/data-display/DataTable.js';
 import { StatCard } from '../components/data-display/StatCard.js';
@@ -97,7 +95,6 @@ export function mountHistoricalGenerationPage(container) {
       })
     );
 
-    page.appendChild(ModuleSubNav({ items: GENERATION_TABS, currentPath: '/historical' }));
 
     const plantSelect = el(
       'select',
@@ -223,7 +220,7 @@ export function mountHistoricalGenerationPage(container) {
         loading,
         isEmpty: chartData.length === 0,
         emptyTitle: `No readings recorded on ${selectedDate}`,
-        emptyDescription: 'Choose another calendar date or record telemetry on the Actual Readings page.',
+        emptyDescription: 'Choose another calendar date or connect a source of plant telemetry.',
         height: 280,
         children: chartMount,
       })

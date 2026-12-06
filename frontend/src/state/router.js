@@ -21,6 +21,7 @@ function resolveRedirects(loc) {
   const { pathname, search } = loc;
   if (pathname === '/signin') return `/`;
   if (pathname === '/generation') return `/historical${search}`;
+  if (pathname === '/readings') return `/historical${search}`;
   if (pathname === '/monitoring') return `/alerts${search}`;
   if (pathname === '/future-prediction') return `/forecasts${search}`;
   return null;
@@ -57,7 +58,6 @@ export function matchRoute(pathname) {
     }
   }
   if (pathname === '/historical') return { key: 'historical', params: {} };
-  if (pathname === '/readings') return { key: 'readings', params: {} };
   if (pathname === '/forecasts') return { key: 'forecasts', params: {} };
   if (pathname === '/site-suitability') return { key: 'site-suitability', params: {} };
   if (pathname === '/alerts') return { key: 'alerts', params: {} };

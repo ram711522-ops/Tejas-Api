@@ -7,7 +7,6 @@ import { mountOverviewDashboardPage } from './pages/OverviewDashboardPage.js';
 import { mountPlantsPage } from './pages/PlantsPage.js';
 import { mountPlantDetailsPage } from './pages/PlantDetailsPage.js';
 import { mountHistoricalGenerationPage } from './pages/HistoricalGenerationPage.js';
-import { mountActualReadingsPage } from './pages/ActualReadingsPage.js';
 import { mountForecastsPage } from './pages/ForecastsPage.js';
 import { mountComparisonPage } from './pages/ComparisonPage.js';
 import { mountAnalyticsPage } from './pages/AnalyticsPage.js';
@@ -20,7 +19,6 @@ const PAGE_MOUNTERS = {
   plants: mountPlantsPage,
   'plant-details': mountPlantDetailsPage,
   historical: mountHistoricalGenerationPage,
-  readings: mountActualReadingsPage,
   forecasts: mountForecastsPage,
   comparison: mountComparisonPage,
   analytics: mountAnalyticsPage,

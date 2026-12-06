@@ -19,7 +19,6 @@ const MOBILE_PRIMARY = NAV_ITEMS.slice(0, 4);
 const MOBILE_MORE_ITEMS = [
   { to: '/site-suitability', label: 'Site Suitability', icon: 'compass' },
   { to: '/historical', label: 'Historical Generation', icon: 'calendar-days' },
-  { to: '/readings', label: 'Actual Readings', icon: 'activity' },
   { to: '/comparison', label: 'Comparison', icon: 'git-compare' },
   { to: '/alerts', label: 'Alerts', icon: 'alert-triangle' },
   { to: '/analytics', label: 'Analytics', icon: 'bar-chart-3' },

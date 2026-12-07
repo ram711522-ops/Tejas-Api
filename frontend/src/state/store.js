@@ -1,4 +1,4 @@
-import { DEFAULT_API_BASE_URL, setClientBaseUrl } from '../api/client.js';
+import { DEFAULT_API_BASE_URL, RUNTIME_API_BASE_URL, setClientBaseUrl } from '../api/client.js';
 
 const SETTINGS_STORAGE_KEY = 'tejas.ui.settings';
 
@@ -11,7 +11,12 @@ function loadSettings() {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    const saved = JSON.parse(raw);
+    return {
+      ...DEFAULT_SETTINGS,
+      ...saved,
+      apiBaseUrl: RUNTIME_API_BASE_URL || saved.apiBaseUrl || DEFAULT_API_BASE_URL,
+    };
   } catch {
     return { ...DEFAULT_SETTINGS };
   }

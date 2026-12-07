@@ -1,9 +1,9 @@
 import { buildBasicAuthHeader } from '../utils/auth.js';
 import { parseApiError } from '../utils/errorParser.js';
-import { API_CONFIG, DEFAULT_API_BASE_URL, normalizeBaseUrl } from './config.js';
+import { API_CONFIG, DEFAULT_API_BASE_URL, RUNTIME_API_BASE_URL, normalizeBaseUrl } from './config.js';
 import { getConnectionSnapshot, reportProtectedAuthError, reportProtectedAuthSuccess } from './connectionState.js';
 
-export { DEFAULT_API_BASE_URL };
+export { DEFAULT_API_BASE_URL, RUNTIME_API_BASE_URL };
 
 let currentBaseUrl = API_CONFIG.baseUrl;
 

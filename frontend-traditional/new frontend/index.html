@@ -1,0 +1,278 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TEJAS | Solar Intelligence</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <div class="brand-mark">☀</div>
+            <div>
+                <h1>TEJAS</h1>
+                <span>Solar Intelligence Platform</span>
+            </div>
+        </div>
+
+        <nav class="main-nav">
+            <button class="tab active" data-page="overview">Overview</button>
+            <button class="tab" data-page="plants">Plants</button>
+            <button class="tab" data-page="prediction">Power Prediction</button>
+            <button class="tab" data-page="saved">Saved Predictions</button>
+            <button class="tab" data-page="suitability">Site Suitability</button>
+        </nav>
+
+        <div id="connection-status" class="connection-status">Checking backend...</div>
+    </header>
+
+    <main class="container">
+        <!-- OVERVIEW -->
+        <section id="overview" class="page active">
+            <div class="hero">
+                <div class="hero-copy">
+                    <span class="eyebrow">SOLAR MONITORING &amp; PREDICTION</span>
+                    <h2>Make better decisions with solar data.</h2>
+                    <p>TEJAS helps manage solar plants, estimate future power generation and identify promising solar locations across Telangana.</p>
+                    <div class="hero-actions">
+                        <button class="btn btn-primary" data-open="plants">Register a Plant</button>
+                        <button class="btn btn-light" data-open="prediction">Predict Power</button>
+                    </div>
+                </div>
+                <div class="hero-sun" aria-hidden="true"><div class="sun-core"></div></div>
+            </div>
+
+            <div class="stats-row">
+                <div class="stat-card"><span>Registered Plants</span><strong id="plant-count">—</strong><small>Stored in MySQL</small></div>
+                <div class="stat-card"><span>ML Model</span><strong id="model-status">Checking</strong><small>Scikit-learn SVR</small></div>
+                <div class="stat-card"><span>Database</span><strong id="database-status">Checking</strong><small>MySQL connection</small></div>
+            </div>
+
+            <div class="section-intro">
+                <div><span class="eyebrow">PROJECT MODULES</span><h2>What you can do</h2></div>
+                <p>Choose a module to explore the main TEJAS workflows.</p>
+            </div>
+
+            <div class="feature-grid">
+                <article class="feature-card">
+                    <div class="feature-icon">⌂</div>
+                    <h3>Plant Management</h3>
+                    <p>Register solar plants, choose their location on a map and view saved plant details.</p>
+                    <button class="text-button" data-open="plants">Manage plants <span>→</span></button>
+                </article>
+                <article class="feature-card">
+                    <div class="feature-icon">↗</div>
+                    <h3>Power Prediction</h3>
+                    <p>Use weather data and the trained SVR model to estimate future solar generation for a selected time and for the full day.</p>
+                    <button class="text-button" data-open="prediction">Open prediction <span>→</span></button>
+                </article>
+                <article class="feature-card">
+                    <div class="feature-icon">⌖</div>
+                    <h3>Site Suitability</h3>
+                    <p>Compare candidate locations in Telangana using solar, terrain and infrastructure data.</p>
+                    <button class="text-button" data-open="suitability">Find suitable sites <span>→</span></button>
+                </article>
+            </div>
+
+            <div class="info-strip"><strong>How TEJAS works</strong><span>HTML, CSS &amp; JavaScript</span><b>→</b><span>FastAPI backend</span><b>→</b><span>SVR model + MySQL</span></div>
+        </section>
+
+        <!-- PLANT MANAGEMENT -->
+        <section id="plants" class="page">
+            <div class="page-heading">
+                <div><span class="eyebrow">PLANT MANAGEMENT</span><h2>Register a solar plant</h2><p>Add plant details and choose its location on the map.</p></div>
+            </div>
+
+            <div class="content-card">
+                <form id="plant-form" class="form-grid">
+                    <label>Plant name<input name="plant_name" required maxlength="100" placeholder="Example: Green Valley Solar"></label>
+                    <label>Plant type
+                        <select name="plant_type" required>
+                            <option value="grid_tied">Grid tied</option>
+                            <option value="utility_scale">Utility scale</option>
+                            <option value="rooftop">Rooftop</option>
+                            <option value="hybrid">Hybrid</option>
+                            <option value="off_grid">Off grid</option>
+                        </select>
+                    </label>
+                    <label>Installed capacity (MW)<input name="installed_capacity_mw" type="number" min="0.01" step="any" placeholder="Example: 5" required></label>
+                    <label>Panel tilt (optional)<input name="tilt" type="number" min="0" max="90" step="any" placeholder="0 to 90 degrees"></label>
+                    <label>Panel azimuth (optional)<input name="azimuth" type="number" min="0" max="360" step="any" placeholder="0 to 360 degrees"></label>
+
+                    <div class="map-field full-width">
+                        <div class="map-heading">
+                            <div><h3>Choose plant location</h3><p>Search for a place name or click directly on the map.</p></div>
+                            <span class="map-hint">TELANGANA</span>
+                        </div>
+                        <div class="location-search-row">
+                            <input id="plant-location-query" type="search" placeholder="Search a place (e.g. Ananthagiri Hills, Vikarabad)" aria-label="Search plant location">
+                            <button class="btn btn-outline" id="plant-location-search" type="button">Find on map</button>
+                        </div>
+                        <p id="plant-location-message" class="helper-text">Enter a town, village, landmark or address, then select Find on map.</p>
+                        <div id="plant-map" class="map"></div>
+                    </div>
+
+                    <label>Latitude<input name="latitude" type="number" min="-90" max="90" step="any" required placeholder="Select on map"></label>
+                    <label>Longitude<input name="longitude" type="number" min="-180" max="180" step="any" required placeholder="Select on map"></label>
+                    <div class="full-width form-footer">
+                        <p id="plant-message" class="message"></p>
+                        <button class="btn btn-primary" type="submit">Add Plant</button>
+                    </div>
+                </form>
+            </div>
+
+            <div class="section-title-row"><div><span class="eyebrow">DATABASE RECORDS</span><h3>Registered plants</h3></div><span class="small-note">Plant details stored in MySQL</span></div>
+            <div class="content-card table-card">
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Plant ID</th><th>Plant name</th><th>Type</th><th>Capacity (MW)</th><th>Action</th></tr></thead>
+                        <tbody id="plants-table"><tr><td colspan="5">Loading plants...</td></tr></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- POWER PREDICTION -->
+        <section id="prediction" class="page">
+            <div class="page-heading">
+                <div><span class="eyebrow">MACHINE LEARNING</span><h2>Solar power prediction</h2><p>Select a plant, date and time. TEJAS fetches weather data automatically.</p></div>
+                <span class="model-pill">SVR MODEL</span>
+            </div>
+
+            <div class="content-card">
+                <form id="prediction-form" class="form-grid prediction-form">
+                    <label>Solar plant<select id="prediction-plant" required><option value="">Select a plant</option></select></label>
+                    <label>Prediction date<input id="prediction-date" type="date" required></label>
+                    <label>Prediction time (12-hour)
+                        <select id="prediction-hour" required></select>
+                    </label>
+                    <div class="form-action"><button class="btn btn-primary" type="submit">Generate prediction</button></div>
+                </form>
+                <p class="helper-text">Temperature and irradiation are fetched automatically using the plant's registered coordinates.</p>
+                <p id="prediction-message" class="message"></p>
+            </div>
+
+            <div id="prediction-result" class="prediction-result" hidden>
+                <div class="result-topline">
+                    <div><span class="eyebrow">SELECTED-TIME RESULT</span><h3 id="prediction-plant-name">Solar plant</h3></div>
+                    <span class="result-tag">SVR prediction</span>
+                </div>
+
+                <div class="result-metrics">
+                    <div class="metric-main"><span>Predicted power</span><strong id="predicted-power">—</strong><small>MW</small></div>
+                    <div class="metric-box"><span>Capacity factor</span><strong id="capacity-factor">—</strong></div>
+                    <div class="metric-box"><span>Module temperature</span><strong id="module-temperature">—</strong></div>
+                    <div class="metric-box"><span>Solar irradiation</span><strong id="solar-irradiation">—</strong></div>
+                    <div class="metric-box"><span>Ambient temperature</span><strong id="ambient-temperature">—</strong></div>
+                </div>
+                <div class="result-detail"><span id="prediction-time">Selected date and time</span><span id="prediction-capacity">Installed capacity: —</span></div>
+                <div class="result-actions">
+                    <p id="save-forecast-message" class="small-note">Save this prediction to the MySQL database.</p>
+                    <button class="btn btn-primary" id="save-forecast-button" type="button" disabled>Save Forecast</button>
+                </div>
+            </div>
+
+            <div class="content-card daily-card">
+                <div class="section-title-row daily-heading">
+                    <div><span class="eyebrow">FULL-DAY PROFILE</span><h3>Hourly predicted power</h3></div>
+                    <span class="chart-unit">24 HOURS · MW</span>
+                </div>
+                <p class="small-note chart-note">This graph shows predicted power for each hour of the selected day. It is not a record of metered generation.</p>
+
+                <div class="daily-summary-grid">
+                    <div class="daily-stat peak-stat"><span>Highest predicted power</span><strong id="daily-peak">—</strong><small id="daily-peak-time">Peak time: —</small></div>
+                    <div class="daily-stat"><span>Estimated daily energy</span><strong id="daily-energy">—</strong><small>Approximate MWh from hourly estimates</small></div>
+                    <div class="daily-stat"><span>Weather input coverage</span><strong id="weather-coverage">—</strong><small id="weather-coverage-detail">Valid hours: — / 24</small></div>
+                    <div class="daily-stat"><span>SVR model confidence</span><strong class="not-calibrated" id="model-confidence">Not calculated</strong><small>Current prediction API does not return a calibrated confidence score.</small></div>
+                </div>
+                <div id="hourly-chart" class="chart-area"><div class="empty-chart">Generate a prediction to view the 24-hour graph.</div></div>
+                <div class="hourly-table-wrap">
+                    <h4>Hourly prediction details</h4>
+                    <div class="table-wrap">
+                        <table class="hourly-table">
+                            <thead><tr><th>Time</th><th>Predicted power</th><th>Ambient temp.</th><th>Irradiation</th><th>Status</th></tr></thead>
+                            <tbody id="hourly-table"><tr><td colspan="5">Generate a prediction to view hourly details.</td></tr></tbody>
+                        </table>
+                    </div>
+                </div>
+                <p id="hourly-warning" class="chart-warning"></p>
+                <p class="coverage-note">Weather input coverage measures how many hourly records could be used by the model. It is not a measure of model accuracy or prediction confidence.</p>
+            </div>
+
+            <div id="prediction-explanation" class="content-card explanation-card" hidden>
+                <div class="section-title-row"><div><span class="eyebrow">MODEL EXPLANATION</span><h3>Why this prediction?</h3></div><span class="explain-icon">i</span></div>
+                <p id="explanation-summary" class="explanation-summary"></p>
+                <div id="explanation-factors" class="factor-grid"></div>
+                <div id="prediction-warnings" class="warning-list"></div>
+            </div>
+        </section>
+
+        <!-- SAVED PREDICTIONS -->
+        <section id="saved" class="page">
+            <div class="page-heading">
+                <div><span class="eyebrow">DATABASE RECORDS</span><h2>Saved Predictions</h2><p>Predictions saved from the Power Prediction page and stored in MySQL.</p></div>
+                <button class="btn btn-outline" id="refresh-saved-predictions" type="button">Refresh records</button>
+            </div>
+            <div class="saved-info">
+                <strong>Forecast history</strong>
+                <span>Use the Save Forecast button after generating a prediction. Saved records remain available in the database.</span>
+            </div>
+            <p id="saved-predictions-message" class="message"></p>
+            <div class="content-card table-card saved-table-card">
+                <div class="table-wrap">
+                    <table class="saved-table">
+                        <thead><tr><th>Record ID</th><th>Plant ID</th><th>Forecast date &amp; time</th><th>Predicted power</th><th>Source</th><th>Model version</th></tr></thead>
+                        <tbody id="saved-predictions-table"><tr><td colspan="6">Open Saved Predictions to load records.</td></tr></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- SITE SUITABILITY -->
+        <section id="suitability" class="page">
+            <div class="page-heading">
+                <div><span class="eyebrow">LOCATION INTELLIGENCE</span><h2>Solar site suitability</h2><p>Analyse a Telangana district and view indicative candidate zones on the map.</p></div>
+                <span class="model-pill">TELANGANA</span>
+            </div>
+
+            <div class="content-card">
+                <form id="suitability-form" class="form-grid suitability-form">
+                    <label>District<select id="district-select" required><option value="">Loading districts...</option></select></label>
+                    <label>Desired plant capacity (MW)<input id="site-capacity" type="number" min="0.1" step="any" placeholder="Optional"></label>
+                    <div class="form-action"><button class="btn btn-primary" type="submit">Analyse district</button></div>
+                </form>
+                <p id="suitability-message" class="message"></p>
+            </div>
+
+            <div id="site-summary" class="site-summary" hidden></div>
+            <div class="content-card map-card">
+                <div class="section-title-row"><div><span class="eyebrow">CANDIDATE LOCATIONS</span><h3>Recommended zones map</h3></div><span class="map-hint">CLICK MARKERS FOR DETAILS</span></div>
+                <div id="site-map" class="map site-map"></div>
+                <p class="map-disclaimer">Markers are indicative screening zones, not surveyed land parcels or confirmed construction sites.</p>
+            </div>
+
+            <div class="content-card table-card">
+                <div class="section-title-row"><div><span class="eyebrow">RANKED RESULTS</span><h3>Candidate location details</h3></div></div>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Rank</th><th>Candidate location</th><th>Score</th><th>Annual PV output</th><th>Solar GHI</th><th>Confidence</th></tr></thead>
+                        <tbody id="sites-table"><tr><td colspan="6">Select a district and click Analyse district.</td></tr></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer>TEJAS · Solar Monitoring and Intelligence · College Project Prototype</footer>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>

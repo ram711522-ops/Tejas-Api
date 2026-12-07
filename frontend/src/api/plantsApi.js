@@ -48,6 +48,4 @@ export async function deletePlant(plantId) {
   await apiClient.delete(`/plants/${encodeURIComponent(plantId)}`);
   invalidateApiCache('plants:');
   invalidateApiCache('forecasts:');
-  invalidateApiCache('readings:');
-  invalidateApiCache('alerts:');
 }

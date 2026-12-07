@@ -84,7 +84,7 @@ export function mountReadingFormModal(
           el(
             'p',
             { className: 'om-subtitle' },
-            'Record measured inverter/meter power (kW) and weather telemetry; verified against saved forecasts automatically.'
+            'Record measured inverter/meter power (kW) and weather telemetry in MySQL.'
           )
         ),
         el('button', { type: 'button', className: 'om-closeBtn', disabled: submitting, 'aria-label': 'Close modal', onClick: onClose }, iconEl('x', { size: 15 }))

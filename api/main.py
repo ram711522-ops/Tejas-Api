@@ -15,14 +15,13 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from alerts.router import router as alerts_router
-from api.auth import authenticate_user
+from api.auth import authenticate_user, is_public_demo_mode
+from api.rate_limit import (
+    limit_prediction_requests,
+    limit_write_requests,
+)
 from api.ml_engine import (
-    CONFIG_PATH,
-    MODEL_PATH,
     MODEL_VERSION,
-    PLANT_IDS,
-    PLANT_MODEL_CODES,
     PROJECT_DIR,
     SolarInput,
     config,
@@ -37,7 +36,6 @@ from plants.router import (
     raise_database_error,
     router as plants_router,
 )
-from readings.router import router as readings_router
 from suitability.router import router as suitability_router
 from weather.router import router as weather_router
 from weather.service import (
@@ -64,9 +62,9 @@ load_dotenv(PROJECT_DIR / ".env")
 # 2. Authentication configuration
 # --------------------------------------------------
 
-if not os.getenv("API_USERNAME") or not os.getenv("API_PASSWORD"):
+if not is_public_demo_mode() and (not os.getenv("API_USERNAME") or not os.getenv("API_PASSWORD")):
     raise RuntimeError(
-        "API_USERNAME and API_PASSWORD must be configured in the .env file"
+        "API_USERNAME and API_PASSWORD must be configured when PUBLIC_DEMO_MODE is disabled"
     )
 
 
@@ -76,7 +74,7 @@ if not os.getenv("API_USERNAME") or not os.getenv("API_PASSWORD"):
 
 app = FastAPI(
     title="TEJAS Solar Prediction API",
-    description="Solar power prediction and deviation detection",
+    description="Solar power prediction API",
     version="1.2",
 )
 
@@ -130,6 +128,7 @@ def home():
 def health():
     return {
         "status": "ok",
+        "public_demo_mode": is_public_demo_mode(),
         "model_loaded": model is not None,
         "model_features": len(config["features"]),
         "database": check_database_connection(),
@@ -140,7 +139,7 @@ def health():
 # 8. Manual prediction endpoint (unchanged behaviour)
 # --------------------------------------------------
 
-@app.post("/predict")
+@app.post("/predict", dependencies=[Depends(limit_prediction_requests)])
 def predict(
     data: SolarInput,
     username: str = Depends(authenticate_user),
@@ -161,34 +160,6 @@ def predict(
             "plant_code": data.plant_code,
             "predicted_power_kw": round(predicted_power, 2),
         }
-
-        # Optional deviation detection (only when actual_power is supplied).
-        if data.actual_power is not None:
-            plant_id = PLANT_IDS[data.plant_code]
-
-            residual = data.actual_power - predicted_power
-            threshold = config["deviation_thresholds_kw"][plant_id]
-            center = config["residual_center_kw"][plant_id]
-
-            daytime = data.IRRADIATION > config["daytime_irradiation"]
-
-            threshold_deviation = abs(residual - center) > threshold
-
-            relative_deviation = (
-                predicted_power >= config["relative_rule"]["min_predicted_kw"]
-                and data.actual_power
-                < config["relative_rule"]["ratio"] * predicted_power
-            )
-
-            result.update(
-                {
-                    "actual_power_kw": data.actual_power,
-                    "residual_kw": round(residual, 2),
-                    "daytime": daytime,
-                    "deviation_detected": daytime
-                    and (threshold_deviation or relative_deviation),
-                }
-            )
 
         return result
 
@@ -335,7 +306,16 @@ def _compute_automatic_prediction(plant_id: str, db: Session):
             },
         },
     }
-
+    result["explanation"] = _build_future_prediction_explanation(
+        predicted_power_kw=result["predicted_power_kw"],
+        installed_capacity_kw=capacity_kw,
+        capacity_factor=result["capacity_factor"],
+        irradiation_kw_m2=irradiation,
+        ambient_temperature_c=ambient,
+        module_temperature_c=round(pred["module_temperature"], 2),
+        relative_humidity_percent=weather.get("relative_humidity_percent"),
+        prediction_exceeds_capacity=pred["prediction_exceeds_capacity"],
+    )
     return result, local_time
 
 
@@ -609,7 +589,7 @@ def _compute_future_prediction(
     }
 
 
-@app.get("/plants/{plant_id}/predict/automatic")
+@app.get("/plants/{plant_id}/predict/automatic", dependencies=[Depends(limit_prediction_requests)])
 def automatic_prediction(
     plant_id: str,
     db: Session = Depends(get_db),
@@ -620,7 +600,7 @@ def automatic_prediction(
     return result
 
 
-@app.get("/plants/{plant_id}/predict/future")
+@app.get("/plants/{plant_id}/predict/future", dependencies=[Depends(limit_prediction_requests)])
 def future_prediction(
     plant_id: str,
     target_date: date = Query(..., alias="date", description="Target local date (YYYY-MM-DD)"),
@@ -768,7 +748,7 @@ def _compute_daily_hourly_predictions(
     }
 
 
-@app.get("/plants/{plant_id}/predict/hourly")
+@app.get("/plants/{plant_id}/predict/hourly", dependencies=[Depends(limit_prediction_requests)])
 def hourly_predictions(
     plant_id: str,
     target_date: date | None = Query(
@@ -783,7 +763,11 @@ def hourly_predictions(
     return _compute_daily_hourly_predictions(plant_id, target_date, db)
 
 
-@app.post("/plants/{plant_id}/predict/automatic", status_code=201)
+@app.post(
+    "/plants/{plant_id}/predict/automatic",
+    status_code=201,
+    dependencies=[Depends(limit_write_requests), Depends(limit_prediction_requests)],
+)
 def automatic_prediction_and_save(
     plant_id: str,
     response: Response,
@@ -831,10 +815,8 @@ def automatic_prediction_and_save(
 
 for _router in (
     plants_router,
-    readings_router,
     forecasts_router,
     weather_router,
-    alerts_router,
     suitability_router,
 ):
     app.include_router(_router, dependencies=[Depends(authenticate_user)])

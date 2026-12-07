@@ -4,7 +4,6 @@ export const GENERATION_TABS = [
 ];
 
 export const MONITORING_TABS = [
-  { to: '/alerts', label: 'Alerts', icon: 'alert-triangle' },
-  { to: '/comparison', label: 'Comparison', icon: 'git-compare' },
   { to: '/analytics', label: 'Analytics', icon: 'bar-chart-3' },
+  { to: '/kaggle-analysis', label: 'Kaggle Analysis', icon: 'database' },
 ];

@@ -10,9 +10,8 @@ const STATIC_COMMANDS = [
   { id: 'readings', label: 'Actual Readings', sub: 'Record, filter and manage measured plant readings', to: '/readings', icon: 'activity' },
   { id: 'forecasts', label: 'Forecasts', sub: 'Generate future solar predictions and manage saved forecasts', to: '/forecasts', icon: 'calendar-clock' },
   { id: 'site-suitability', label: 'Solar Site Suitability & Recommendations', sub: 'Screen Indian states and districts for potential solar plant locations', to: '/site-suitability', icon: 'compass' },
-  { id: 'alerts', label: 'Monitoring Alerts', sub: 'Review, acknowledge and resolve operational deviation alerts', to: '/alerts', icon: 'alert-triangle' },
-  { id: 'comparison', label: 'Prediction vs Actual Comparison', sub: 'Compare saved forecasts against actual plant readings', to: '/comparison', icon: 'git-compare' },
   { id: 'analytics', label: 'Analytics', sub: 'View fleet performance, forecast accuracy and weather correlation', to: '/analytics', icon: 'bar-chart-3' },
+  { id: 'kaggle-analysis', label: 'Kaggle Analysis', sub: 'Compare historical Kaggle generation with model predictions', to: '/kaggle-analysis', icon: 'database' },
   { id: 'settings', label: 'Settings & Connection', sub: 'Configure backend API URL, credentials, theme and telemetry freshness', to: '/settings', icon: 'sliders' },
 ];
 

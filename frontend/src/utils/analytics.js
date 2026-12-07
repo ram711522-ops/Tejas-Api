@@ -162,12 +162,11 @@ export function computeGenerationSummary(readings = []) {
   };
 }
 
-export function buildPlantComparisonData(plants = [], readings = [], forecasts = [], alerts = []) {
+export function buildPlantComparisonData(plants = [], readings = [], forecasts = []) {
   return plants.map((plant) => {
     const pid = plant.plant_id;
     const pReadings = readings.filter((r) => r.plant_id === pid);
     const pForecasts = forecasts.filter((f) => f.plant_id === pid);
-    const pAlerts = alerts.filter((a) => a.plant_id === pid);
 
     const avgActual =
       pReadings.length > 0
@@ -203,55 +202,6 @@ export function buildPlantComparisonData(plants = [], readings = [], forecasts =
       avg_predicted_kw: avgPredicted,
       reading_count: pReadings.length,
       forecast_count: pForecasts.length,
-      alert_count: pAlerts.length,
     };
   });
-}
-
-export function buildDeviationBreakdown(alerts = [], plants = []) {
-  const severityCounts = { high: 0, medium: 0, low: 0 };
-  let openCount = 0;
-
-  const byPlantMap = new Map();
-  for (const plant of plants) {
-    byPlantMap.set(plant.plant_id, {
-      plant_id: plant.plant_id,
-      total: 0,
-      high: 0,
-      medium: 0,
-      low: 0,
-    });
-  }
-
-  for (const alert of alerts) {
-    const sev = String(alert?.severity || 'medium').toLowerCase();
-    if (sev === 'high' || sev === 'medium' || sev === 'low') {
-      severityCounts[sev] += 1;
-    }
-    if (alert?.status === 'open' || alert?.status === 'acknowledged') {
-      openCount += 1;
-    }
-    const pid = alert?.plant_id;
-    if (pid) {
-      const entry = byPlantMap.get(pid) || {
-        plant_id: pid,
-        total: 0,
-        high: 0,
-        medium: 0,
-        low: 0,
-      };
-      entry.total += 1;
-      if (sev === 'high' || sev === 'medium' || sev === 'low') {
-        entry[sev] += 1;
-      }
-      byPlantMap.set(pid, entry);
-    }
-  }
-
-  return {
-    total: alerts.length,
-    openCount,
-    severityCounts,
-    byPlant: Array.from(byPlantMap.values()),
-  };
 }

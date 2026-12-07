@@ -11,12 +11,14 @@ DELETE /plants/{plant_id}   Delete a plant
 
 import logging
 from typing import Annotated
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from api.rate_limit import limit_write_requests
 from plants.database import get_db
 from plants.models import Plant
 from plants.schemas import PlantCreate, PlantResponse, PlantUpdate
@@ -93,11 +95,12 @@ def raise_database_error(
     "",
     response_model=PlantResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(limit_write_requests)],
 )
 def create_plant(data: PlantCreate, db: DbSession):
 
     plant = Plant(
-        plant_id=data.plant_id,
+        plant_id=f"TEMP-{uuid4().hex}",
         plant_name=data.plant_name,
         plant_type=data.plant_type,
         latitude=data.latitude,
@@ -109,6 +112,13 @@ def create_plant(data: PlantCreate, db: DbSession):
 
     try:
         db.add(plant)
+
+        # Generate the internal database ID first.
+        db.flush()
+
+        # Generate the public Plant ID.
+        plant.plant_id = f"TEJAS-{plant.id:04d}"
+
         db.commit()
         db.refresh(plant)
 
@@ -117,7 +127,7 @@ def create_plant(data: PlantCreate, db: DbSession):
 
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="A plant with this plant_id already exists.",
+            detail="Generated Plant ID conflicts with existing database data.",
         ) from None
 
     except SQLAlchemyError as error:
@@ -169,6 +179,7 @@ def get_plant(plant_id: str, db: DbSession):
 @router.put(
     "/{plant_id}",
     response_model=PlantResponse,
+    dependencies=[Depends(limit_write_requests)],
 )
 def update_plant(
     plant_id: str,
@@ -201,6 +212,7 @@ def update_plant(
 @router.delete(
     "/{plant_id}",
     status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(limit_write_requests)],
 )
 def delete_plant(plant_id: str, db: DbSession):
 

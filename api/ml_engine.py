@@ -1,8 +1,8 @@
 """
-Shared ML SVR inference, scaling, and plant local-timezone resolution for TEJAS.
+Shared ML SVR inference and capacity scaling for TEJAS.
 
-Isolated from FastAPI routes in api/main.py so prediction endpoints, retrospective
-reading verification, and alert checks can share exact SVR math without circular imports.
+Isolated from FastAPI routes in api/main.py so prediction endpoints can share
+exact SVR math without circular imports.
 """
 
 from __future__ import annotations
@@ -10,10 +10,8 @@ from __future__ import annotations
 import json
 import logging
 import math
-from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Optional
-from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 import joblib
@@ -71,7 +69,6 @@ class SolarInput(BaseModel):
     IRRADIATION: float = Field(ge=0, le=1.5, allow_inf_nan=False)
     hour_sin: float = Field(ge=-1, le=1, allow_inf_nan=False)
     hour_cos: float = Field(ge=-1, le=1, allow_inf_nan=False)
-    actual_power: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
     @model_validator(mode="after")
     def validate_time_features(self):
@@ -83,67 +80,6 @@ class SolarInput(BaseModel):
 def estimate_module_temperature(ambient: float, irradiation: float) -> float:
     """Empirical linear module-temperature approximation when direct panel telemetry is absent."""
     return 1.026476 * ambient + 28.363679 * irradiation - 2.138474
-
-
-def resolve_plant_timezone(latitude: Optional[float], longitude: Optional[float]) -> tuple[tzinfo, str]:
-    """
-    Resolve a plant's local timezone offline from its stored coordinates so
-    hour_sin/hour_cos match local solar time without blocking on external network calls.
-    """
-    if latitude is not None and longitude is not None:
-        try:
-            lat = float(latitude)
-            lon = float(longitude)
-        except (TypeError, ValueError):
-            lat, lon = math.nan, math.nan
-
-        if math.isfinite(lat) and math.isfinite(lon):
-            # Exact Indian Standard Time coverage (mainland India + island territories)
-            if 6.0 <= lat <= 37.5 and 68.0 <= lon <= 97.5:
-                return ZoneInfo("Asia/Kolkata"), "Asia/Kolkata"
-
-            # Optional timezonefinder support if present in runtime environment
-            try:
-                from timezonefinder import TimezoneFinder  # type: ignore
-
-                tf_name = TimezoneFinder().timezone_at(lat=lat, lng=lon)
-                if tf_name:
-                    return ZoneInfo(tf_name), tf_name
-            except Exception:
-                pass
-
-            # Deterministic solar-meridian half-hour step offset fallback globally
-            offset_minutes = int(round((lon / 15.0) * 60.0 / 30.0) * 30)
-            offset_minutes = max(-12 * 60, min(14 * 60, offset_minutes))
-            sign = "+" if offset_minutes >= 0 else "-"
-            abs_m = abs(offset_minutes)
-            label = f"UTC{sign}{abs_m // 60:02d}:{abs_m % 60:02d}"
-            return timezone(timedelta(minutes=offset_minutes)), label
-
-    return timezone.utc, "UTC"
-
-
-def validate_retrospective_weather_inputs(
-    ambient: float,
-    module_temperature: float,
-    irradiation: float,
-) -> Optional[str]:
-    """Check whether recorded reading sensor values lie inside the trained SVR input domain."""
-    for name, val in (
-        ("ambient_temperature", ambient),
-        ("module_temperature", module_temperature),
-        ("irradiation", irradiation),
-    ):
-        if val is None or not isinstance(val, (int, float)) or isinstance(val, bool) or not math.isfinite(val):
-            return f"Missing or non-finite reading sensor value for {name}."
-
-    if not (-20 <= ambient <= 60):
-        return f"Ambient temperature ({ambient:.1f}°C) is outside valid model range (-20 to 60°C)."
-    if not (-20 <= module_temperature <= 100):
-        return f"Module temperature ({module_temperature:.1f}°C) is outside valid model range (-20 to 100°C)."
-    if not (0 <= irradiation <= 1.5):
-        return f"Irradiation ({irradiation:.3f} kW/m²) is outside valid model range (0 to 1.5 kW/m²)."
-    return None
 
 
 def run_scaled_prediction(
@@ -214,7 +150,10 @@ def run_scaled_prediction(
             detail="Prediction failed. Please try again.",
         )
 
-    raw_nonnegative = max(0.0, raw_prediction)
+    if irradiation <= config["daytime_irradiation"]:
+        raw_nonnegative = 0.0
+    else:
+        raw_nonnegative = max(0.0, raw_prediction)
     capacity_factor = raw_nonnegative / training_capacity_kw
     scaled_prediction = capacity_factor * capacity_kw
     limited_prediction = min(scaled_prediction, capacity_kw)

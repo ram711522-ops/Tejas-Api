@@ -1,22 +1,9 @@
 """
 MySQL database connection infrastructure for TEJAS plant management.
 
-This file only sets up the CONNECTION. It does not create tables and has
-no API endpoints.
-
-It provides:
-    Base                        - parent class for future table models
-    get_engine()                - the connection "manager" (created once)
-    get_session_factory()       - makes database sessions (created once)
-    get_db()                    - gives one session and ALWAYS closes it
-    check_database_connection() - simple connectivity test
-
-Settings come from environment variables (or a local .env file):
-    DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD
-See .env.example. Never write the real password in code.
-
-Quick test (run from the project root, with your virtual environment on):
-    python -m plants.database
+Supports strict database isolation between private/local mode (DB_*) and
+unauthenticated public demo mode (PUBLIC_DEMO_MODE=true -> PUBLIC_DB_*).
+Never silently falls back to the private database when public demo mode is on.
 """
 
 import os
@@ -31,33 +18,32 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 
-# --------------------------------------------------
-# 1. Load the .env file (if there is one)
-# --------------------------------------------------
-# The path is built from this file's location, so it works no matter which
-# folder you start the app from. Variables that are already set in the
-# system (for example on a cloud host) are NOT overwritten by .env.
-
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(PROJECT_ROOT / ".env")
 
 
-# --------------------------------------------------
-# 2. Base class for future table models
-# --------------------------------------------------
-
 class Base(DeclarativeBase):
-    """All future database table classes will inherit from this."""
+    """All database table classes inherit from this."""
 
 
-# --------------------------------------------------
-# 3. Read settings from environment variables
-# --------------------------------------------------
+def _is_public_demo_mode() -> bool:
+    return os.getenv("PUBLIC_DEMO_MODE", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
 
-def _get_required_setting(name: str) -> str:
+
+def _get_required_setting(name: str, *, public_mode: bool = False) -> str:
     value = os.getenv(name, "").strip()
     if not value:
-        # Only the NAME of the setting is mentioned, never any value.
+        if public_mode:
+            raise RuntimeError(
+                f"Missing public demo database setting: {name}. "
+                "When PUBLIC_DEMO_MODE=true, set PUBLIC_DB_NAME, PUBLIC_DB_USER, "
+                "and PUBLIC_DB_PASSWORD (TEJAS never falls back to DB_NAME/DB_USER/DB_PASSWORD)."
+            )
         raise RuntimeError(
             f"Missing database setting: {name}. "
             "Set it in your .env file (see .env.example)."
@@ -65,67 +51,107 @@ def _get_required_setting(name: str) -> str:
     return value
 
 
-def _build_database_url() -> URL:
-    host = os.getenv("DB_HOST", "localhost").strip() or "localhost"
+def _resolve_database_settings() -> tuple[bool, str, int, str, str, str]:
+    public_mode = _is_public_demo_mode()
+    if public_mode:
+        host = os.getenv("PUBLIC_DB_HOST", "localhost").strip() or "localhost"
+        port_text = os.getenv("PUBLIC_DB_PORT", "3306").strip() or "3306"
+        try:
+            port = int(port_text)
+        except ValueError:
+            raise RuntimeError("PUBLIC_DB_PORT must be a whole number, e.g. 3306.") from None
 
+        user = _get_required_setting("PUBLIC_DB_USER", public_mode=True)
+        password = _get_required_setting("PUBLIC_DB_PASSWORD", public_mode=True)
+        name = _get_required_setting("PUBLIC_DB_NAME", public_mode=True)
+
+        private_name = os.getenv("DB_NAME", "").strip()
+        private_user = os.getenv("DB_USER", "").strip()
+        if private_name and name.lower() == private_name.lower():
+            raise RuntimeError(
+                "PUBLIC_DB_NAME must point to a separate public demo database "
+                "(e.g. tejas_public_demo), never the private DB_NAME."
+            )
+        if private_user and user.lower() == private_user.lower():
+            raise RuntimeError(
+                "PUBLIC_DB_USER must use separate least-privilege credentials, "
+                "never the private DB_USER."
+            )
+        return (True, host, port, user, password, name)
+
+    host = os.getenv("DB_HOST", "localhost").strip() or "localhost"
     port_text = os.getenv("DB_PORT", "3306").strip() or "3306"
     try:
         port = int(port_text)
     except ValueError:
         raise RuntimeError("DB_PORT must be a whole number, e.g. 3306.") from None
 
-    # URL.create() escapes special characters (@ : / # % and so on) in the
-    # username and password for us, so a password like "p@ss/w#rd" is safe.
-    # Building the text URL by hand would break on such characters.
+    user = _get_required_setting("DB_USER")
+    password = _get_required_setting("DB_PASSWORD")
+    name = _get_required_setting("DB_NAME")
+    return (False, host, port, user, password, name)
+
+
+def _build_database_url() -> URL:
+    _public_mode, host, port, user, password, name = _resolve_database_settings()
     return URL.create(
         drivername="mysql+pymysql",
-        username=_get_required_setting("DB_USER"),
-        password=_get_required_setting("DB_PASSWORD"),
+        username=user,
+        password=password,
         host=host,
         port=port,
-        database=_get_required_setting("DB_NAME"),
+        database=name,
         query={"charset": "utf8mb4"},
     )
 
 
-# --------------------------------------------------
-# 4. Engine and session factory (created once, on first use)
-# --------------------------------------------------
-# They are created lazily (not at import time), so a missing or wrong
-# database setting cannot break the rest of the application, such as the
-# existing /predict endpoint, just because this file was imported.
-
-@lru_cache
-def get_engine() -> Engine:
+@lru_cache(maxsize=4)
+def _get_cached_engine(
+    public_mode: bool,
+    host: str,
+    port: int,
+    user: str,
+    password: str,
+    name: str,
+) -> Engine:
+    url = URL.create(
+        drivername="mysql+pymysql",
+        username=user,
+        password=password,
+        host=host,
+        port=port,
+        database=name,
+        query={"charset": "utf8mb4"},
+    )
     return create_engine(
-        _build_database_url(),
-        echo=False,               # never print SQL to the console
-        hide_parameters=True,     # keep SQL values out of error messages
-        pool_pre_ping=True,       # test a connection before using it
-        pool_recycle=280,         # replace old connections (MySQL closes idle ones)
-        connect_args={"connect_timeout": 10},  # do not wait forever
+        url,
+        echo=False,
+        hide_parameters=True,
+        pool_pre_ping=True,
+        pool_recycle=280,
+        connect_args={"connect_timeout": 10},
     )
 
 
-@lru_cache
-def get_session_factory() -> sessionmaker[Session]:
+def get_engine() -> Engine:
+    settings = _resolve_database_settings()
+    return _get_cached_engine(*settings)
+
+
+@lru_cache(maxsize=4)
+def _get_cached_session_factory(engine: Engine) -> sessionmaker[Session]:
     return sessionmaker(
-        bind=get_engine(),
+        bind=engine,
         autoflush=False,
-        expire_on_commit=False,   # objects stay readable after commit
+        expire_on_commit=False,
     )
 
 
-# --------------------------------------------------
-# 5. Session helper (always closes the session)
-# --------------------------------------------------
+def get_session_factory() -> sessionmaker[Session]:
+    return _get_cached_session_factory(get_engine())
+
 
 def get_db() -> Generator[Session, None, None]:
-    """
-    Gives one database session and ALWAYS closes it afterwards, even if an
-    error happens. Later, FastAPI endpoints will receive a session with
-    Depends(get_db).
-    """
     session = get_session_factory()()
     try:
         yield session
@@ -133,17 +159,12 @@ def get_db() -> Generator[Session, None, None]:
         session.close()
 
 
-# --------------------------------------------------
-# 6. Connectivity test
-# --------------------------------------------------
-
-# Common MySQL error codes, explained in simple words.
 _MYSQL_HINTS = {
-    1045: "Access denied: check DB_USER and DB_PASSWORD.",
-    1049: "Unknown database: check DB_NAME (does the database exist?).",
+    1045: "Access denied: check database user and password.",
+    1049: "Unknown database: check database name (does the schema exist?).",
     1044: "This user has no permission on this database.",
-    2003: "Cannot reach MySQL: check DB_HOST and DB_PORT, and that MySQL is running.",
-    2005: "Unknown host: check DB_HOST.",
+    2003: "Cannot reach MySQL: check DB host and port, and that MySQL is running.",
+    2005: "Unknown host: check DB host.",
 }
 
 
@@ -151,7 +172,7 @@ def check_database_connection() -> dict:
     """
     Opens a connection and runs "SELECT 1".
     Returns {"connected": True/False, "message": "..."}.
-    Never raises, and the message never contains the password or the URL.
+    Never exposes passwords or connection URLs.
     """
     try:
         with get_engine().connect() as connection:
@@ -159,11 +180,9 @@ def check_database_connection() -> dict:
         return {"connected": True, "message": "Database connection successful."}
 
     except RuntimeError as error:
-        # Our own settings error (only names the missing setting).
         return {"connected": False, "message": str(error)}
 
     except SQLAlchemyError as error:
-        # Do NOT return str(error): keep the message safe and short.
         code = None
         original = getattr(error, "orig", None)
         if original is not None and original.args and isinstance(original.args[0], int):
@@ -176,7 +195,6 @@ def check_database_connection() -> dict:
         }
 
     except ModuleNotFoundError as error:
-        # For example, the PyMySQL "cryptography" requirement.
         return {
             "connected": False,
             "message": f"A required Python package is missing: {error.name}.",

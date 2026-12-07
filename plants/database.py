@@ -123,14 +123,22 @@ def _get_cached_engine(
         database=name,
         query={"charset": "utf8mb4"},
     )
+    connect_args = {"connect_timeout": 10}
+
+    if public_mode and os.getenv("PUBLIC_DB_SSL_VERIFY", "").lower() == "true":
+         connect_args.update({
+        "ssl_verify_cert": True,
+        "ssl_verify_identity": True,
+    })
+
     return create_engine(
         url,
         echo=False,
         hide_parameters=True,
         pool_pre_ping=True,
         pool_recycle=280,
-        connect_args={"connect_timeout": 10},
-    )
+        connect_args=connect_args,
+)
 
 
 def get_engine() -> Engine:

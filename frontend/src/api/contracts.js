@@ -1,8 +1,5 @@
 const PLANT_ID_REGEX = /^[A-Za-z0-9_-]+$/;
 const FORECAST_SOURCES = new Set(['ml_model', 'external', 'manual']);
-const READING_SOURCES = new Set(['inverter', 'scada', 'meter', 'historical_dataset', 'manual']);
-const ALERT_SEVERITIES = new Set(['low', 'medium', 'high']);
-const ALERT_STATUSES = new Set(['open', 'acknowledged', 'resolved']);
 const TZ_REGEX = /(Z|[+-]\d{2}:\d{2})$/i;
 
 function assertObject(value, label) {
@@ -133,127 +130,6 @@ export function sanitizeForecastCreate(payload) {
   };
 }
 
-export function sanitizeForecastUpdate(payload) {
-  const allowed = ['forecast_timestamp', 'predicted_power_kw', 'source', 'model_version'];
-  const clean = {};
-  for (const key of allowed) {
-    if (key in payload && payload[key] !== undefined) {
-      clean[key] = key === 'forecast_timestamp'
-        ? ensureTimezoneTimestamp(payload[key], 'forecast_timestamp')
-        : payload[key];
-    }
-  }
-  if (Object.keys(clean).length === 0) {
-    throw new Error('Provide at least one forecast field to update.');
-  }
-  return clean;
-}
-
-export function sanitizeReadingCreate(payload) {
-  const plant_id = String(payload.plant_id || '').trim();
-  if (!plant_id) throw new Error('plant_id is required.');
-  if (!READING_SOURCES.has(payload.source)) {
-    throw new Error('source must be inverter, scada, meter, historical_dataset, or manual.');
-  }
-  const ambient_temperature = assertFiniteNumber(Number(payload.ambient_temperature), 'ambient_temperature');
-  const module_temperature = assertFiniteNumber(Number(payload.module_temperature), 'module_temperature');
-  const irradiation = assertFiniteNumber(Number(payload.irradiation), 'irradiation');
-  const actual_power_kw = assertFiniteNumber(Number(payload.actual_power_kw), 'actual_power_kw');
-  if (irradiation < 0) throw new Error('irradiation must be >= 0.');
-  if (actual_power_kw < 0) throw new Error('actual_power_kw must be >= 0.');
-
-  return {
-    plant_id,
-    timestamp: ensureTimezoneTimestamp(payload.timestamp, 'timestamp'),
-    ambient_temperature,
-    module_temperature,
-    irradiation,
-    actual_power_kw,
-    source: payload.source,
-  };
-}
-
-export function sanitizeReadingUpdate(payload) {
-  const allowed = ['timestamp', 'ambient_temperature', 'module_temperature', 'irradiation', 'actual_power_kw', 'source'];
-  const clean = {};
-  for (const key of allowed) {
-    if (key in payload && payload[key] !== undefined) {
-      clean[key] = key === 'timestamp'
-        ? ensureTimezoneTimestamp(payload[key], 'timestamp')
-        : payload[key];
-    }
-  }
-  if (Object.keys(clean).length === 0) {
-    throw new Error('Provide at least one reading field to update.');
-  }
-  return clean;
-}
-
-export function sanitizeAlertCreate(payload) {
-  const plant_id = String(payload.plant_id || '').trim();
-  const message = String(payload.message || '').trim();
-  if (!plant_id) throw new Error('plant_id is required.');
-  if (!message || message.length > 255) throw new Error('message must be 1–255 characters.');
-  const severity = payload.severity || 'medium';
-  const status = payload.status || 'open';
-  if (!ALERT_SEVERITIES.has(severity)) throw new Error('severity must be low, medium, or high.');
-  if (!ALERT_STATUSES.has(status)) throw new Error('status must be open, acknowledged, or resolved.');
-
-  const predicted_power_kw = assertFiniteNumber(Number(payload.predicted_power_kw), 'predicted_power_kw');
-  const actual_power_kw = assertFiniteNumber(Number(payload.actual_power_kw), 'actual_power_kw');
-  if (predicted_power_kw < 0 || actual_power_kw < 0) {
-    throw new Error('predicted_power_kw and actual_power_kw must be >= 0.');
-  }
-
-  return {
-    plant_id,
-    forecast_id: payload.forecast_id ?? null,
-    reading_id: payload.reading_id ?? null,
-    predicted_power_kw,
-    actual_power_kw,
-    residual_kw: payload.residual_kw ?? null,
-    deviation_percent: payload.deviation_percent ?? null,
-    severity,
-    status,
-    message,
-  };
-}
-
-export function sanitizeAlertUpdate(payload) {
-  const allowed = ['status', 'severity', 'message'];
-  const clean = {};
-  for (const key of allowed) {
-    if (key in payload && payload[key] !== undefined) {
-      clean[key] = payload[key];
-    }
-  }
-  if (Object.keys(clean).length === 0) {
-    throw new Error('Provide at least one alert field to update.');
-  }
-  return clean;
-}
-
-export function sanitizeSolarInput(payload) {
-  const plant_code = Number(payload.plant_code);
-  if (plant_code !== 0 && plant_code !== 1) throw new Error('plant_code must be 0 or 1.');
-  const hour_sin = assertFiniteNumber(Number(payload.hour_sin), 'hour_sin');
-  const hour_cos = assertFiniteNumber(Number(payload.hour_cos), 'hour_cos');
-  if (Math.abs(hour_sin ** 2 + hour_cos ** 2 - 1) > 0.02) {
-    throw new Error('hour_sin and hour_cos must lie on the unit circle.');
-  }
-  return {
-    plant_code,
-    AMBIENT_TEMPERATURE: assertFiniteNumber(Number(payload.AMBIENT_TEMPERATURE), 'AMBIENT_TEMPERATURE'),
-    MODULE_TEMPERATURE: assertFiniteNumber(Number(payload.MODULE_TEMPERATURE), 'MODULE_TEMPERATURE'),
-    IRRADIATION: assertFiniteNumber(Number(payload.IRRADIATION), 'IRRADIATION'),
-    hour_sin,
-    hour_cos,
-    actual_power: payload.actual_power !== undefined && payload.actual_power !== null
-      ? assertFiniteNumber(Number(payload.actual_power), 'actual_power')
-      : null,
-  };
-}
-
 export function sanitizeFuturePredictionParams({ plantId, date, hour }) {
   const cleanPlantId = String(plantId || '').trim();
   if (!cleanPlantId || cleanPlantId.length > 50 || !PLANT_ID_REGEX.test(cleanPlantId)) {
@@ -309,12 +185,6 @@ export function validatePlantListResponse(data) {
   return extractArrayPayload(data, 'plants list').map(validatePlantResponse);
 }
 
-export function validateWeatherResponse(data) {
-  const obj = assertObject(data, 'weather');
-  assertObject(obj.weather, 'weather.weather');
-  return obj;
-}
-
 export function validateForecastResponse(data) {
   const obj = assertObject(data, 'forecast');
   if (typeof obj.id !== 'number' || typeof obj.plant_id !== 'string') {
@@ -325,38 +195,6 @@ export function validateForecastResponse(data) {
 
 export function validateForecastListResponse(data) {
   return extractArrayPayload(data, 'forecasts list').map(validateForecastResponse);
-}
-
-export function validateReadingResponse(data) {
-  const obj = assertObject(data, 'reading');
-  if (typeof obj.id !== 'number' || typeof obj.plant_id !== 'string') {
-    throw new Error('Invalid reading response.');
-  }
-  return obj;
-}
-
-export function validateReadingListResponse(data) {
-  return extractArrayPayload(data, 'readings list').map(validateReadingResponse);
-}
-
-export function validateAlertResponse(data) {
-  const obj = assertObject(data, 'alert');
-  if (typeof obj.id !== 'number' || typeof obj.plant_id !== 'string') {
-    throw new Error('Invalid alert response.');
-  }
-  return obj;
-}
-
-export function validateAlertListResponse(data) {
-  return extractArrayPayload(data, 'alerts list').map(validateAlertResponse);
-}
-
-export function validateCompareResponse(data) {
-  const obj = assertObject(data, 'compare');
-  if (typeof obj.plant_id !== 'string' || typeof obj.deviation_detected !== 'boolean') {
-    throw new Error('Invalid compare response.');
-  }
-  return obj;
 }
 
 export function validateFuturePredictionResponse(data) {

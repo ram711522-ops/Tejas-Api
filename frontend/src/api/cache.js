@@ -52,9 +52,4 @@ export function clearApiCache() {
   responseCache.clear();
   inflightRequests.clear();
   resetConnectionState();
-  try {
-    globalThis?.sessionStorage?.removeItem('tejas.overview.selected_plant_id');
-  } catch {
-    // Ignore storage unavailability
-  }
 }

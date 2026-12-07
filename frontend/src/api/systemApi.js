@@ -15,15 +15,6 @@ export function subscribeSystemHealth(listener) {
   return subscribeConnectionState(listener);
 }
 
-export async function getApiRoot(signal) {
-  const { data } = await apiClient.get('/', {
-    publicEndpoint: true,
-    timeout: API_CONFIG.healthTimeoutMs,
-    signal,
-  });
-  return data;
-}
-
 export async function getSystemHealth(_signal, { force = false } = {}) {
   try {
     let fetchedFresh = false;

@@ -14,12 +14,10 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from alerts.models import Alert
 import api.main as main_module
 from forecasts.models import Forecast
 from plants.database import Base, get_db
 from plants.models import Plant
-from readings.models import Reading
 from weather.service import WeatherServiceError
 
 
@@ -113,12 +111,10 @@ def client(db_session):
     main_module.app.dependency_overrides.clear()
 
 
-def _table_counts(db_session) -> tuple[int, int, int, int]:
+def _table_counts(db_session) -> tuple[int, int]:
     return (
         db_session.scalar(select(func.count()).select_from(Plant)),
         db_session.scalar(select(func.count()).select_from(Forecast)),
-        db_session.scalar(select(func.count()).select_from(Reading)),
-        db_session.scalar(select(func.count()).select_from(Alert)),
     )
 
 
@@ -182,7 +178,7 @@ def test_future_prediction_success_mapped_plant_and_no_db_writes(client, db_sess
         "capacity_factor",
     }.issubset(factor_keys)
 
-    # Strictly preview-only: no writes to plants, forecasts, readings, or alerts
+    # Strictly preview-only: no writes to plants or forecasts
     assert _table_counts(db_session) == counts_before
 
 
@@ -406,7 +402,7 @@ def test_daily_hourly_predictions_returns_24_hours_and_peak(client, db_session):
         0.0 <= item["predicted_power_kw"] <= 5000.0
         for item in body["hourly_predictions"]
     )
-    # Must never write forecasts or readings
+    # Must never write forecasts
     assert _table_counts(db_session) == counts_before
 
 

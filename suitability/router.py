@@ -4,7 +4,9 @@ GET  /site-suitability/regions   Return India state and district catalog
 POST /site-suitability/analyze   Run on-demand district solar site screening
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+
+from api.rate_limit import limit_suitability_requests
 
 from suitability.schemas import (
     DistrictRegionsResponse,
@@ -22,16 +24,19 @@ router = APIRouter(prefix="/site-suitability", tags=["Site Suitability"])
 
 @router.get("/regions", response_model=DistrictRegionsResponse)
 def list_suitability_regions():
-    """Return available India states and districts for suitability screening."""
-    states = sorted(INDIA_STATES_AND_DISTRICTS.keys())
+    """Return supported Telangana districts for solar site suitability screening."""
     return DistrictRegionsResponse(
         country="India",
-        states=states,
-        districts_by_state={state: INDIA_STATES_AND_DISTRICTS[state] for state in states},
+        states=["Telangana"],
+        districts_by_state={"Telangana": INDIA_STATES_AND_DISTRICTS["Telangana"]},
     )
 
 
-@router.post("/analyze", response_model=SuitabilityAnalyzeResponse)
+@router.post(
+    "/analyze",
+    response_model=SuitabilityAnalyzeResponse,
+    dependencies=[Depends(limit_suitability_requests)],
+)
 def analyze_site_suitability(payload: SuitabilityAnalyzeRequest):
     """Run on-demand solar site suitability screening for a selected district."""
     try:

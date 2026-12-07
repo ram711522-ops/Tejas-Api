@@ -1,5 +1,4 @@
-"""Core API tests covering /health, /predict, CRUD routers, weather, and compare/alerts."""
-
+"""Core API tests covering health, prediction, plant CRUD, weather, and forecasts."""
 import os
 from unittest.mock import patch
 
@@ -88,13 +87,6 @@ def test_predict_endpoint_auth_and_validation(client):
     assert ok.json()["plant_code"] == 0
     assert ok.json()["predicted_power_kw"] >= 0.0
 
-    with_actual = client.post(
-        "/predict",
-        json={**valid_payload, "actual_power": 100.0},
-        auth=AUTH,
-    )
-    assert with_actual.status_code == 200
-    assert "deviation_detected" in with_actual.json()
 
     # Breaking change vs v1.0 main: stricter unit-circle & range validation
     bad_time = client.post(
@@ -173,9 +165,9 @@ def test_plants_crud_and_weather_route(client):
     assert client.get(f"/plants/{plant_id}", auth=AUTH).status_code == 404
 
 
-
-def test_forecasts_readings_compare_and_alerts_flow(client):
-    plant_response = client.post(
+def test_forecasts_and_removed_readings(client):
+    # Register a plant
+    plant = client.post(
         "/plants",
         json={
             "plant_name": "Tejas Alpha",
@@ -187,109 +179,46 @@ def test_forecasts_readings_compare_and_alerts_flow(client):
         auth=AUTH,
     )
 
-    assert plant_response.status_code == 201
-    plant_id = plant_response.json()["plant_id"]
+    assert plant.status_code == 201
+    plant_id = plant.json()["plant_id"]
 
-    # Naive timestamp must be rejected with 422
+    # Reject timestamp without timezone
+    forecast_data = {
+        "plant_id": plant_id,
+        "forecast_timestamp": "2026-11-30T12:00:00",
+        "predicted_power_kw": 7000.0,
+        "source": "ml_model",
+    }
+
     bad_forecast = client.post(
         "/forecasts",
-        json={
-            "plant_id": plant_id,
-            "forecast_timestamp": "2026-11-30T12:00:00",
-            "predicted_power_kw": 7000.0,
-            "source": "ml_model",
-        },
+        json=forecast_data,
         auth=AUTH,
     )
     assert bad_forecast.status_code == 422
 
-    forecast_resp = client.post(
+    # Save a valid forecast
+    forecast_data["forecast_timestamp"] = "2026-11-30T12:00:00Z"
+    forecast_data["model_version"] = "svr-pipeline-sklearn-1.8.0"
+
+    forecast = client.post(
         "/forecasts",
-        json={
-            "plant_id": plant_id,
-            "forecast_timestamp": "2026-11-30T12:00:00Z",
-            "predicted_power_kw": 7000.0,
-            "source": "ml_model",
-            "model_version": "svr-pipeline-sklearn-1.8.0",
-        },
+        json=forecast_data,
         auth=AUTH,
     )
-    assert forecast_resp.status_code == 201
-    forecast_id = forecast_resp.json()["id"]
 
-    reading_resp = client.post(
-        "/readings",
-        json={
-            "plant_id": plant_id,
-            "timestamp": "2026-11-30T12:00:00Z",
-            "ambient_temperature": 31.0,
-            "module_temperature": 44.0,
-            "irradiation": 0.8,
-            "actual_power_kw": 1200.0,
-            "source": "inverter",
-        },
+    assert forecast.status_code == 201
+    forecast_id = forecast.json()["id"]
+
+    # Check saved forecast
+    saved = client.get(
+        f"/forecasts/{forecast_id}",
         auth=AUTH,
     )
-    assert reading_resp.status_code == 201
-    reading_body = reading_resp.json()
-    reading_id = reading_body["id"]
 
-    ver = reading_body["verification"]
-    assert ver is not None
-    assert ver["comparison_mode"] == "saved_forecast"
-    assert ver["expected_source_label"] == "SAVED FORECAST"
-    assert ver["forecast_id"] == forecast_id
-    assert ver["time_gap_minutes"] == 0
-    assert ver["predicted_power_kw"] == 7000.0
-    assert ver["actual_power_kw"] == 1200.0
-    assert ver["residual_kw"] == -5800.0
-    assert ver["deviation_kw"] == 5800.0
-    assert ver["status"] == "deviation_detected"
-    assert ver["deviation_detected"] is True
-    assert ver["severity"] == "high"
-    assert ver["alert_generated"] is True
-    assert ver["alert_status"] == "open"
-    alert_id = ver["alert_id"]
-    assert alert_id is not None
+    assert saved.status_code == 200
+    assert saved.json()["id"] == forecast_id
 
-    # GET comparison remains read-only
-    preview_cmp = client.get(
-        f"/plants/{plant_id}/compare?forecast_id={forecast_id}&reading_id={reading_id}",
-        auth=AUTH,
-    )
-    assert preview_cmp.status_code == 200
-    assert preview_cmp.json()["deviation_detected"] is True
-    assert preview_cmp.json()["residual_kw"] == -5800.0
-    assert preview_cmp.json()["alert_generated"] is False
-
-    # POST comparison is idempotent
-    run_cmp = client.post(f"/plants/{plant_id}/compare", auth=AUTH)
-    assert run_cmp.status_code == 200
-    run_body = run_cmp.json()
-    assert run_body["alert_generated"] is False
-    assert run_body["alert"] is not None
-    assert run_body["alert"]["id"] == alert_id
-    assert run_body["alert"]["reading_id"] == reading_id
-    assert run_body["alert"]["forecast_id"] == forecast_id
-
-    # Only one alert exists for the reading
-    alerts_list = client.get(
-        f"/alerts?plant_id={plant_id}&status=open",
-        auth=AUTH,
-    )
-    assert alerts_list.status_code == 200
-    alerts_data = alerts_list.json()
-    assert len(alerts_data) == 1
-    assert alerts_data[0]["id"] == alert_id
-    assert alerts_data[0]["reading_id"] == reading_id
-    assert alerts_data[0]["forecast_id"] == forecast_id
-
-    # Resolve alert lifecycle
-    resolved = client.put(
-        f"/alerts/{alert_id}",
-        json={"status": "resolved"},
-        auth=AUTH,
-    )
-    assert resolved.status_code == 200
-    assert resolved.json()["status"] == "resolved"
-    assert resolved.json()["resolved_at"] is not None
+    # Readings feature is no longer available
+    readings = client.get("/readings", auth=AUTH)
+    assert readings.status_code == 404

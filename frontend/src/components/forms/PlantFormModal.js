@@ -197,7 +197,7 @@ export function mountPlantFormModal(
             { className: 'pfm-subtitle' },
             isEdit
               ? 'Update plant parameters. Plant ID is permanent and cannot be modified.'
-              : 'Add a new solar plant to MySQL for weather, prediction, and alert monitoring.'
+              : 'Add a new solar plant to MySQL for weather tracking and power prediction.'
           )
         ),
 

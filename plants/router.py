@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from api.rate_limit import limit_write_requests
 from plants.database import get_db
 from plants.models import Plant
 from plants.schemas import PlantCreate, PlantResponse, PlantUpdate
@@ -94,6 +95,7 @@ def raise_database_error(
     "",
     response_model=PlantResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(limit_write_requests)],
 )
 def create_plant(data: PlantCreate, db: DbSession):
 
@@ -177,6 +179,7 @@ def get_plant(plant_id: str, db: DbSession):
 @router.put(
     "/{plant_id}",
     response_model=PlantResponse,
+    dependencies=[Depends(limit_write_requests)],
 )
 def update_plant(
     plant_id: str,
@@ -209,6 +212,7 @@ def update_plant(
 @router.delete(
     "/{plant_id}",
     status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(limit_write_requests)],
 )
 def delete_plant(plant_id: str, db: DbSession):
 

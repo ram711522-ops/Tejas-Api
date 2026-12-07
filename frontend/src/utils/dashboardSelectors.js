@@ -34,11 +34,7 @@ function isTelemetryConnectionConfirmedOffline(plant, options = {}) {
   return false;
 }
 
-export function derivePlantStatus(plant, latestReading, plantAlerts = [], options = {}) {
-  const activeAlertCount = plantAlerts.filter(
-    (a) => a.status === 'open' || a.status === 'acknowledged'
-  ).length;
-  const hasActiveAlert = activeAlertCount > 0;
+export function derivePlantStatus(plant, latestReading, options = {}) {
   const thresholdHours = resolveFreshnessThresholdHours(options.freshnessThresholdHours);
   const nowMs =
     Number.isFinite(Number(options.nowMs)) && options.nowMs !== null
@@ -59,8 +55,6 @@ export function derivePlantStatus(plant, latestReading, plantAlerts = [], option
       status: PLANT_STATUS.CONNECTION_OFFLINE,
       currentPowerKw,
       latestReadingTimestamp,
-      hasActiveAlert,
-      activeAlertCount,
       isStale: ageMs !== null ? ageMs > thresholdHours * 3600 * 1000 : false,
       freshnessAgeHours,
       freshnessThresholdHours: thresholdHours,
@@ -76,14 +70,10 @@ export function derivePlantStatus(plant, latestReading, plantAlerts = [], option
       status: PLANT_STATUS.AWAITING_DATA,
       currentPowerKw: null,
       latestReadingTimestamp: null,
-      hasActiveAlert,
-      activeAlertCount,
       isStale: false,
       freshnessAgeHours: null,
       freshnessThresholdHours: thresholdHours,
-      reason: hasActiveAlert
-        ? 'No generation readings recorded yet (active deviation alert logged; live SCADA status unverified).'
-        : 'No generation readings recorded yet; awaiting telemetry or manual reading.',
+      reason: 'No generation readings recorded yet; awaiting telemetry or manual reading.',
     };
   }
 
@@ -92,8 +82,6 @@ export function derivePlantStatus(plant, latestReading, plantAlerts = [], option
       status: PLANT_STATUS.STALE_DATA,
       currentPowerKw,
       latestReadingTimestamp,
-      hasActiveAlert,
-      activeAlertCount,
       isStale: true,
       freshnessAgeHours,
       freshnessThresholdHours: thresholdHours,
@@ -107,8 +95,6 @@ export function derivePlantStatus(plant, latestReading, plantAlerts = [], option
     status: PLANT_STATUS.DATA_AVAILABLE,
     currentPowerKw,
     latestReadingTimestamp,
-    hasActiveAlert,
-    activeAlertCount,
     isStale: false,
     freshnessAgeHours,
     freshnessThresholdHours: thresholdHours,
@@ -222,7 +208,6 @@ export function deriveDashboardSummary({
   plants = [],
   forecasts = [],
   readings = [],
-  alerts = [],
   dateWindow = '7d',
   freshnessThresholdHours = DEFAULT_READING_FRESHNESS_HOURS,
   connectivityByPlant = {},
@@ -256,14 +241,9 @@ export function deriveDashboardSummary({
   const pairs = alignForecastsAndReadings(scopedForecasts, scopedReadings, 30);
   const accuracy = computeAccuracyMetrics(pairs, { daytimeOnly: true });
 
-  const openAlerts = alerts.filter((a) => a.status === 'open');
-  const activeAlerts = alerts.filter((a) => a.status === 'open' || a.status === 'acknowledged');
-  const highSeverityActive = activeAlerts.filter((a) => a.severity === 'high').length;
-
   const plantCards = plants.map((plant) => {
     const latestReading = latestReadingByPlant.get(plant.plant_id) || null;
-    const plantAlerts = alerts.filter((a) => a.plant_id === plant.plant_id);
-    const derived = derivePlantStatus(plant, latestReading, plantAlerts, {
+    const derived = derivePlantStatus(plant, latestReading, {
       freshnessThresholdHours,
       connectivityCheck: connectivityByPlant[plant.plant_id],
     });
@@ -276,28 +256,13 @@ export function deriveDashboardSummary({
 
   const generationSeries = buildFleetGenerationSeries(forecasts, readings, dateWindow);
 
-  const netResidualKw =
-    currentGenerationKw !== null && predictedGenerationKw !== null
-      ? Number((currentGenerationKw - predictedGenerationKw).toFixed(1))
-      : null;
-
-  const deviationPercent =
-    currentGenerationKw !== null && predictedGenerationKw !== null && predictedGenerationKw > 0
-      ? Number(((Math.abs(currentGenerationKw - predictedGenerationKw) / predictedGenerationKw) * 100).toFixed(1))
-      : null;
-
   return {
     totalCapacityMw: Number(totalCapacityMw.toFixed(2)),
     totalCapacityKw,
     currentGenerationKw,
     predictedGenerationKw,
-    netResidualKw,
-    deviationPercent,
     reportingPlantsCount: latestReadingByPlant.size,
     forecastPlantsCount: latestForecastByPlant.size,
-    openAlertsCount: openAlerts.length,
-    activeAlertsCount: activeAlerts.length,
-    highSeverityActive,
     accuracy,
     plantCards,
     generationSeries,
@@ -404,26 +369,15 @@ export function computeCapacityUtilizationPercent(plant, latestReading) {
   return Number(((actualKw / capacityKw) * 100).toFixed(1));
 }
 
-const ALERT_SEVERITY_WEIGHT = { high: 3, medium: 2, low: 1 };
-
 export function derivePlantAttention({
   plant,
   latestReading = null,
   plantStatus = null,
-  alerts = [],
   forecasts = [],
   readingsError = null,
-  alertsError = null,
   forecastsError = null,
 }) {
   if (!plant) return null;
-
-  const activeAlerts = alerts.filter((a) => a.status !== 'resolved');
-  const sortedActive = [...activeAlerts].sort((a, b) => {
-    const wDiff = (ALERT_SEVERITY_WEIGHT[b.severity] || 0) - (ALERT_SEVERITY_WEIGHT[a.severity] || 0);
-    if (wDiff !== 0) return wDiff;
-    return new Date(b.triggered_at).getTime() - new Date(a.triggered_at).getTime();
-  });
 
   const secondary = [];
   if (!readingsError && !latestReading) {
@@ -434,9 +388,6 @@ export function derivePlantAttention({
   if (!forecastsError && forecasts.length === 0) {
     secondary.push('No saved forecast available');
   }
-  if (alertsError) {
-    secondary.push('Alerts endpoint unreachable');
-  }
 
   if (plantStatus?.status === PLANT_STATUS.CONNECTION_OFFLINE) {
     return {
@@ -446,19 +397,6 @@ export function derivePlantAttention({
       title: `Confirmed telemetry connection failure on ${plant.plant_name}`,
       detail: plantStatus.reason,
       secondary: secondary.filter((s) => !s.includes('Telemetry')),
-    };
-  }
-
-  if (!alertsError && sortedActive.length > 0) {
-    const topAlert = sortedActive[0];
-    const highestSev = String(topAlert.severity || 'medium').toLowerCase();
-    return {
-      priority: 'active_alerts',
-      tone: highestSev === 'high' ? 'danger' : 'warning',
-      badge: `${sortedActive.length} Active Alert${sortedActive.length === 1 ? '' : 's'}`,
-      title: `${sortedActive.length} unresolved alert${sortedActive.length === 1 ? '' : 's'} (${highestSev} severity)`,
-      detail: `${topAlert.message} (Triggered ${formatTimestamp(topAlert.triggered_at)})`,
-      secondary,
     };
   }
 
@@ -491,8 +429,8 @@ export function derivePlantAttention({
       badge: 'No Saved Forecast',
       title: `No saved forecast available for ${plant.plant_name}`,
       detail: latestReading
-        ? `Actual telemetry is up to date (recorded ${formatTimestamp(latestReading.timestamp)}), but no forecast is saved for predicted-vs-actual comparison.`
-        : 'Generate and save a modelled forecast to enable predicted-vs-actual comparison.',
+        ? `Actual telemetry is up to date (recorded ${formatTimestamp(latestReading.timestamp)}), and you can generate and save a forecast at any time.`
+        : 'Generate and save a modelled solar power forecast for this plant.',
       secondary: [],
     };
   }
@@ -513,26 +451,13 @@ export function deriveRecommendedActions({
   plant,
   latestReading = null,
   plantStatus = null,
-  alerts = [],
   forecasts = [],
   readingsError = null,
-  alertsError = null,
   forecastsError = null,
 }) {
   if (!plant) return [];
   const pid = encodeURIComponent(plant.plant_id);
-  const activeAlerts = alerts.filter((a) => a.status !== 'resolved');
   const actions = [];
-
-  if (!alertsError && activeAlerts.length > 0) {
-    actions.push({
-      id: 'review-alerts',
-      label: `Review Alerts (${activeAlerts.length})`,
-      to: `/alerts?plant_id=${pid}`,
-      variant: 'primary',
-      reason: 'Unresolved operational deviation alerts need triage.',
-    });
-  }
 
   if (!readingsError && (!latestReading || plantStatus?.status === PLANT_STATUS.STALE_DATA)) {
     actions.push({
@@ -552,17 +477,7 @@ export function deriveRecommendedActions({
       label: 'Open Forecasts',
       to: `/forecasts?plant_id=${pid}`,
       variant: actions.length === 0 ? 'primary' : 'secondary',
-      reason: 'No saved modelled forecast exists for comparison.',
-    });
-  }
-
-  if (latestReading && forecasts.length > 0) {
-    actions.push({
-      id: 'compare-performance',
-      label: 'Compare Forecast vs Actual',
-      to: `/comparison?plant_id=${pid}`,
-      variant: actions.length === 0 ? 'primary' : 'secondary',
-      reason: 'Check deviation against latest saved forecast.',
+      reason: 'No saved modelled forecast exists yet.',
     });
   }
 
@@ -648,7 +563,6 @@ export function buildPlantOperationalActivity({
   plantId,
   readings = [],
   forecasts = [],
-  alerts = [],
   maxItems = 8,
 } = {}) {
   if (!plantId) return [];
@@ -681,21 +595,6 @@ export function buildPlantOperationalActivity({
         ? `Forecast saved (${kw.toLocaleString()} kW)`
         : 'Forecast saved',
       detail: `Target: ${formatTimestamp(f.forecast_timestamp)} · ${sourceLabel}`,
-      timestamp: eventTs,
-    });
-  }
-
-  for (const a of alerts) {
-    if (a?.plant_id !== plantId) continue;
-    const isResolved = a.status === 'resolved';
-    const eventTs = isResolved && a.resolved_at ? a.resolved_at : a.triggered_at;
-    if (!eventTs) continue;
-    const sev = a.severity ? String(a.severity).toLowerCase() : 'operational';
-    events.push({
-      id: `alert-${a.id ?? `${eventTs}-${a.status}`}`,
-      type: isResolved ? 'resolved' : 'alert',
-      title: isResolved ? `Alert resolved (${sev})` : `Alert triggered (${sev})`,
-      detail: a.message ? sanitizePredictionText(String(a.message)) : `Deviation event for ${plantId}`,
       timestamp: eventTs,
     });
   }

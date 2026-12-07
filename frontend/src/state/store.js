@@ -1,15 +1,10 @@
 import { DEFAULT_API_BASE_URL, setClientBaseUrl } from '../api/client.js';
-import { DEFAULT_READING_FRESHNESS_HOURS } from '../utils/dashboardSelectors.js';
 
 const SETTINGS_STORAGE_KEY = 'tejas.ui.settings';
 
 export const DEFAULT_SETTINGS = {
   theme: 'dark',
   apiBaseUrl: DEFAULT_API_BASE_URL,
-  pollingIntervalMs: 0,
-  defaultDateWindow: '7d',
-  readingFreshnessHours: DEFAULT_READING_FRESHNESS_HOURS,
-  operatorName: 'Shift Operator',
 };
 
 function loadSettings() {
@@ -26,7 +21,6 @@ let settings = loadSettings();
 setClientBaseUrl(settings.apiBaseUrl);
 document.documentElement.dataset.theme = settings.theme === 'dark' ? 'dark' : 'light';
 
-const settingsListeners = new Set();
 const toastListeners = new Set();
 let toasts = [];
 let toastCounter = 0;
@@ -39,23 +33,10 @@ function persistSettings() {
   } catch {
     // Ignore storage quota errors
   }
-  for (const fn of settingsListeners) {
-    fn(settings);
-  }
 }
 
 export function getSettings() {
   return settings;
-}
-
-export function subscribeSettings(fn) {
-  settingsListeners.add(fn);
-  return () => settingsListeners.delete(fn);
-}
-
-export function updateSettings(patch) {
-  settings = { ...settings, ...patch };
-  persistSettings();
 }
 
 export function toggleTheme() {
@@ -63,11 +44,6 @@ export function toggleTheme() {
     ...settings,
     theme: settings.theme === 'dark' ? 'light' : 'dark',
   };
-  persistSettings();
-}
-
-export function resetSettings() {
-  settings = { ...DEFAULT_SETTINGS };
   persistSettings();
 }
 

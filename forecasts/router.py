@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from api.rate_limit import limit_write_requests
 from forecasts.models import Forecast
 from forecasts.schemas import ForecastCreate, ForecastResponse, ForecastUpdate
 from plants.database import get_db
@@ -123,6 +124,7 @@ def _get_forecast_or_404(
     "",
     response_model=ForecastResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(limit_write_requests)],
 )
 def create_forecast(
     payload: ForecastCreate,
@@ -294,6 +296,7 @@ def get_forecast(
     "/{forecast_id}",
     response_model=ForecastResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(limit_write_requests)],
 )
 def update_forecast(
     forecast_id: int,
@@ -353,6 +356,7 @@ def update_forecast(
 @router.delete(
     "/{forecast_id}",
     status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(limit_write_requests)],
 )
 def delete_forecast(
     forecast_id: int,

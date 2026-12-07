@@ -4,8 +4,6 @@ import { formatRelativeTime, formatTimestamp } from '../../utils/date.js';
 
 const EVENT_CONFIG = {
   plant: { icon: 'cpu', cls: 'af-iconReading' },
-  alert: { icon: 'alert-triangle', cls: 'af-iconAlert' },
-  resolved: { icon: 'check-circle', cls: 'af-iconResolved' },
   forecast: { icon: 'zap', cls: 'af-iconForecast' },
   reading: { icon: 'activity', cls: 'af-iconReading' },
 };
@@ -24,7 +22,7 @@ export function ActivityFeed({ events = [] }) {
       ? el(
           'p',
           { style: { fontSize: '13px', color: 'var(--text-muted)' } },
-          'No recorded readings, forecasts, or alert events yet.'
+          'No recorded readings or forecast events yet.'
         )
       : el(
           'div',

@@ -1,30 +1,20 @@
 import { clearEl, el } from './utils/dom.js';
+import { iconEl } from './utils/icons.js';
 import { initRouter, subscribeRoute } from './state/router.js';
+import { subscribeSystemHealth } from './api/systemApi.js';
 import { createCommandNav } from './components/layout/CommandNav.js';
 import { mountToastContainer } from './components/feedback/Feedback.js';
 
-import { mountOverviewDashboardPage } from './pages/OverviewDashboardPage.js';
+import { mountOverviewPage } from './pages/OverviewPage.js';
 import { mountPlantsPage } from './pages/PlantsPage.js';
-import { mountPlantDetailsPage } from './pages/PlantDetailsPage.js';
-import { mountHistoricalGenerationPage } from './pages/HistoricalGenerationPage.js';
 import { mountForecastsPage } from './pages/ForecastsPage.js';
-import { mountComparisonPage } from './pages/ComparisonPage.js';
-import { mountAnalyticsPage } from './pages/AnalyticsPage.js';
-import { mountAlertsPage } from './pages/AlertsPage.js';
 import { mountSiteSuitabilityPage } from './pages/SiteSuitabilityPage.js';
-import { mountSettingsPage } from './pages/SettingsPage.js';
 
 const PAGE_MOUNTERS = {
-  overview: mountOverviewDashboardPage,
+  overview: mountOverviewPage,
   plants: mountPlantsPage,
-  'plant-details': mountPlantDetailsPage,
-  historical: mountHistoricalGenerationPage,
   forecasts: mountForecastsPage,
-  comparison: mountComparisonPage,
-  analytics: mountAnalyticsPage,
-  alerts: mountAlertsPage,
-  'site-suitability': mountSiteSuitabilityPage,
-  settings: mountSettingsPage,
+  suitability: mountSiteSuitabilityPage,
 };
 
 function bootstrap() {
@@ -36,18 +26,31 @@ function bootstrap() {
   const navCtrl = createCommandNav();
   const mainColumn = el('div', { className: 'app-main-column' });
   const mainEl = el('main', { className: 'app-content' });
+  const demoNotice = el(
+    'div',
+    { className: 'demo-noticeBanner', role: 'note' },
+    iconEl('info', { size: 14 }),
+    el('span', null, 'Public Demo: Changes are visible to all visitors. Demo records may be modified or deleted by anyone.')
+  );
   const pageContainer = el('div', { className: 'app-page-stack page-enter' });
 
-  mainEl.appendChild(pageContainer);
+  mainEl.append(demoNotice, pageContainer);
   mainColumn.appendChild(mainEl);
   shell.appendChild(navCtrl.element);
   shell.appendChild(mainColumn);
   root.appendChild(shell);
 
+  subscribeSystemHealth((ev) => {
+    if (ev?.data && ev.data.public_demo_mode === false) {
+      demoNotice.style.display = 'none';
+    } else if (ev?.data && ev.data.public_demo_mode === true) {
+      demoNotice.style.display = '';
+    }
+  });
+
   mountToastContainer(root);
 
   let currentPageCtrl = null;
-  let lastRouteKey = '';
 
   subscribeRoute((loc) => {
     navCtrl.setPath(loc.pathname);
@@ -58,20 +61,11 @@ function bootstrap() {
     }
 
     clearEl(pageContainer);
-    // Retrigger subtle page transition on route change
-    if (lastRouteKey !== `${loc.routeKey}:${loc.pathname}`) {
-      pageContainer.classList.remove('page-enter');
-      void pageContainer.offsetWidth;
-      pageContainer.classList.add('page-enter');
-      lastRouteKey = `${loc.routeKey}:${loc.pathname}`;
-    }
-
-    const mountFn = PAGE_MOUNTERS[loc.routeKey] || mountOverviewDashboardPage;
+    const mountFn = PAGE_MOUNTERS[loc.routeKey] || mountOverviewPage;
     currentPageCtrl = mountFn(pageContainer, {
       pathname: loc.pathname,
       searchParams: loc.params,
       routeParams: loc.routeParams,
-      onShellRefresh: () => navCtrl.setPath(loc.pathname),
     });
 
     window.scrollTo(0, 0);

@@ -18,7 +18,6 @@ export function PlantCard({
   latestReadingTimestamp = null,
   status = PLANT_STATUS.AWAITING_DATA,
   statusReason,
-  activeAlertCount = 0,
   compact = false,
   onEdit,
   onDelete,
@@ -64,10 +63,7 @@ export function PlantCard({
           'div',
           { className: 'pc-metaRow' },
           el('code', { className: 'mono pc-plantId' }, plant.plant_id),
-          el('span', { className: 'pc-typeText' }, formattedType),
-          activeAlertCount > 0
-            ? el('span', { className: 'pc-alertCount' }, `• ${activeAlertCount} active alert${activeAlertCount === 1 ? '' : 's'}`)
-            : null
+          el('span', { className: 'pc-typeText' }, formattedType)
         )
       ),
       StatusIndicator({

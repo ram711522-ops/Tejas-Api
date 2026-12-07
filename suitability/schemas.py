@@ -14,7 +14,7 @@ class SuitabilityAnalyzeRequest(BaseModel):
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    state: str = Field(min_length=2, max_length=100)
+    state: str = Field(default="Telangana", min_length=2, max_length=100)
     district: str = Field(min_length=2, max_length=100)
     desired_capacity_mw: Optional[float] = Field(
         default=None,

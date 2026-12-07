@@ -113,177 +113,10 @@ PRELIMINARY_SCREENING_DISCLAIMER = (
 )
 
 # ---------------------------------------------------------------------------
-# Curated India States & Districts Reference Directory
+# Telangana Districts Reference Directory
 # ---------------------------------------------------------------------------
 
 INDIA_STATES_AND_DISTRICTS: dict[str, list[str]] = {
-    "Andhra Pradesh": [
-        "Anantapur",
-        "Chittoor",
-        "East Godavari",
-        "Guntur",
-        "Kadapa",
-        "Krishna",
-        "Kurnool",
-        "Nandyal",
-        "Prakasam",
-        "Sri Sathya Sai",
-        "Srikakulam",
-        "Tirupati",
-        "Visakhapatnam",
-        "Vizianagaram",
-        "West Godavari",
-    ],
-    "Bihar": [
-        "Aurangabad",
-        "Bhagalpur",
-        "Gaya",
-        "Muzaffarpur",
-        "Nalanda",
-        "Patna",
-        "Purnia",
-        "Rohtas",
-    ],
-    "Chhattisgarh": [
-        "Bilaspur",
-        "Durg",
-        "Korba",
-        "Raigarh",
-        "Raipur",
-        "Rajnandgaon",
-    ],
-    "Gujarat": [
-        "Ahmedabad",
-        "Amreli",
-        "Banaskantha",
-        "Bhavnagar",
-        "Jamnagar",
-        "Kutch",
-        "Mehsana",
-        "Patan",
-        "Rajkot",
-        "Surat",
-        "Surendranagar",
-        "Vadodara",
-    ],
-    "Haryana": [
-        "Bhiwani",
-        "Faridabad",
-        "Gurugram",
-        "Hisar",
-        "Karnal",
-        "Mahendragarh",
-        "Rewari",
-        "Rohtak",
-        "Sirsa",
-    ],
-    "Karnataka": [
-        "Bagalkot",
-        "Ballari",
-        "Belagavi",
-        "Bengaluru Rural",
-        "Bidar",
-        "Chitradurga",
-        "Kalaburagi",
-        "Koppal",
-        "Mysuru",
-        "Raichur",
-        "Tumakuru",
-        "Vijayapura",
-    ],
-    "Kerala": [
-        "Ernakulam",
-        "Idukki",
-        "Kannur",
-        "Kollam",
-        "Kottayam",
-        "Kozhikode",
-        "Palakkad",
-        "Thiruvananthapuram",
-        "Thrissur",
-    ],
-    "Madhya Pradesh": [
-        "Agar Malwa",
-        "Bhopal",
-        "Chhatarpur",
-        "Dewas",
-        "Gwalior",
-        "Indore",
-        "Jabalpur",
-        "Mandsaur",
-        "Neemuch",
-        "Rewa",
-        "Sagar",
-        "Ujjain",
-    ],
-    "Maharashtra": [
-        "Ahmednagar",
-        "Akola",
-        "Amravati",
-        "Aurangabad",
-        "Beed",
-        "Dhule",
-        "Jalgaon",
-        "Kolhapur",
-        "Latur",
-        "Nagpur",
-        "Nashik",
-        "Osmanabad",
-        "Pune",
-        "Satara",
-        "Solapur",
-    ],
-    "Odisha": [
-        "Balasore",
-        "Bolangir",
-        "Cuttack",
-        "Ganjam",
-        "Kalahandi",
-        "Khordha",
-        "Koraput",
-        "Sambalpur",
-        "Sundargarh",
-    ],
-    "Punjab": [
-        "Amritsar",
-        "Bathinda",
-        "Fazilka",
-        "Ferozepur",
-        "Jalandhar",
-        "Ludhiana",
-        "Mansa",
-        "Patiala",
-        "Sangrur",
-    ],
-    "Rajasthan": [
-        "Ajmer",
-        "Alwar",
-        "Barmer",
-        "Bikaner",
-        "Churu",
-        "Jaipur",
-        "Jaisalmer",
-        "Jalore",
-        "Jodhpur",
-        "Nagaur",
-        "Pali",
-        "Phalodi",
-        "Sikar",
-        "Udaipur",
-    ],
-    "Tamil Nadu": [
-        "Coimbatore",
-        "Dharmapuri",
-        "Dindigul",
-        "Erode",
-        "Madurai",
-        "Ramanathapuram",
-        "Salem",
-        "Thoothukudi",
-        "Tiruchirappalli",
-        "Tirunelveli",
-        "Virudhunagar",
-    ],
     "Telangana": [
         "Adilabad",
         "Bhadradri Kothagudem",
@@ -318,31 +151,6 @@ INDIA_STATES_AND_DISTRICTS: dict[str, list[str]] = {
         "Wanaparthy",
         "Warangal",
         "Yadadri Bhuvanagiri",
-    ],
-    "Uttar Pradesh": [
-        "Agra",
-        "Ayodhya",
-        "Banda",
-        "Bareilly",
-        "Gorakhpur",
-        "Jhansi",
-        "Kanpur Nagar",
-        "Lalitpur",
-        "Lucknow",
-        "Mahoba",
-        "Mirzapur",
-        "Prayagraj",
-        "Varanasi",
-    ],
-    "West Bengal": [
-        "Bankura",
-        "Birbhum",
-        "Darjeeling",
-        "Kolkata",
-        "Malda",
-        "Murshidabad",
-        "Paschim Bardhaman",
-        "Purulia",
     ],
 }
 
@@ -411,18 +219,24 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 
 def resolve_region_names(state: str, district: str) -> tuple[str, str]:
-    """Normalize state and district names against the India directory when present."""
-    clean_state = " ".join(str(state or "").strip().split())
+    """Restrict suitability screening to Telangana and normalize the district name."""
+    clean_state = " ".join(str(state or "").strip().split()) or "Telangana"
     clean_district = " ".join(str(district or "").strip().split())
 
-    for st_name, districts in INDIA_STATES_AND_DISTRICTS.items():
-        if st_name.lower() == clean_state.lower():
-            for dist_name in districts:
-                if dist_name.lower() == clean_district.lower():
-                    return st_name, dist_name
-            return st_name, clean_district
+    if clean_state.lower() != "telangana":
+        raise SuitabilityProviderError(
+            "Solar site recommendations are restricted to Telangana districts only.",
+            422,
+        )
 
-    return clean_state, clean_district
+    for dist_name in INDIA_STATES_AND_DISTRICTS["Telangana"]:
+        if dist_name.lower() == clean_district.lower():
+            return "Telangana", dist_name
+
+    raise SuitabilityProviderError(
+        f"'{clean_district}' is not a supported Telangana district.",
+        422,
+    )
 
 
 # ---------------------------------------------------------------------------
